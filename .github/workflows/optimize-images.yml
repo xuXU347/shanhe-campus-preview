@@ -1,0 +1,43 @@
+name: optimize-preview-images
+
+# 预览站是纯静态页面，图片体积直接决定手机端的打开速度。
+# 这个工作流把 gh-pages 分支上的大图压到 900px / q68，然后提交回去。
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  shrink:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout gh-pages
+        uses: actions/checkout@v4
+        with:
+          ref: gh-pages
+          fetch-depth: 0
+
+      - name: Install imagemagick
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq imagemagick
+
+      - name: Shrink jpg/jpeg
+        run: |
+          before=$(du -sk assets | cut -f1)
+          find assets -type f \( -name '*.jpg' -o -name '*.jpeg' \) -exec mogrify -resize '900x900>' -quality 68 -strip {} \;
+          after=$(du -sk assets | cut -f1)
+          echo "assets: ${before}KB -> ${after}KB"
+
+      - name: Commit back
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email 'github-actions[bot]@users.noreply.github.com'
+          git add -A
+          if git diff --cached --quiet; then
+            echo 'nothing to commit'
+          else
+            git commit -m 'chore: 自动压缩预览图片'
+            git push origin HEAD:gh-pages
+          fi
