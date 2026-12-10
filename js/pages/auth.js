@@ -1,0 +1,256 @@
+/* 登录 / 注册 / 找回：对应高保真「账号登陆」「账号注册」「找回」三张稿 */
+(function () {
+  window.Pages = window.Pages || {};
+
+  const state = {
+    mode: 'login',      // login | register | reset
+    channel: 'account', // account | email
+    timer: 0
+  };
+
+  function tabs(labels, activeIndex) {
+    return labels.map((t, i) =>
+      '<button type="button" data-channel="' + (i === 0 ? 'account' : 'email') + '"' +
+      (i === activeIndex ? ' class="on"' : '') + '>' + t + '</button>').join('');
+  }
+
+  function modeText() {
+    if (state.mode === 'register') {
+      return {
+        title: '账号注册',
+        submit: '注册',
+        second: '登录',
+        accountLabel: state.channel === 'email' ? '请输入常用邮箱' : '请输入学号/工号',
+        placeholder: state.channel === 'email' ? '邮箱地址' : '学号 / 工号',
+        needCode: true
+      };
+    }
+    if (state.mode === 'reset') {
+      return {
+        title: '账号找回',
+        submit: '一键找回',
+        second: '',
+        accountLabel: state.channel === 'email' ? '请输入绑定邮箱' : '请输入学号/工号',
+        placeholder: state.channel === 'email' ? '邮箱地址' : '学号 / 工号',
+        needCode: true
+      };
+    }
+    return {
+      title: '账号登录',
+      submit: '登录',
+      second: '重置',
+      accountLabel: state.channel === 'email' ? '请输入邮箱' : '请输入学号/工号',
+      placeholder: state.channel === 'email' ? '邮箱地址' : '学号 / 工号',
+      needCode: true
+    };
+  }
+
+  window.Pages.login = {
+    bare: true,
+    title: '登录',
+    render() {
+      const t = modeText();
+      const tabsHtml = state.mode === 'login'
+        ? tabs(['账号登录', '邮箱登录'], state.channel === 'account' ? 0 : 1)
+        : state.mode === 'register'
+          ? tabs(['账号注册', '邮箱注册'], state.channel === 'account' ? 0 : 1)
+          : tabs(['账号找回', '邮箱找回'], state.channel === 'account' ? 0 : 1);
+
+      return '' +
+        '<div class="auth">' +
+        '  <div class="auth-brand">' +
+        '    <span class="logo logo-mark">山</span>' +
+        '    <span class="brand-lines">' +
+        '      <span class="line1"><span class="t1">山河大学</span><span class="t2">智慧校园运维平台</span></span>' +
+        '      <span class="t3">专注智慧校园软硬件系统维护与保障</span>' +
+        '    </span>' +
+        '  </div>' +
+        '  <div class="auth-hero"><span class="halo"><span class="hero-mark">山</span></span></div>' +
+        '  <div class="auth-tabs">' + tabsHtml + '</div>' +
+        '  <form class="auth-form" id="auth-form" autocomplete="off">' +
+        '    <input class="input" name="account" id="account" placeholder="' + esc(t.accountLabel) + '" aria-label="' + esc(t.accountLabel) + '">' +
+        (state.mode === 'reset' ? '' : '<input class="input" name="password" id="password" type="password" placeholder="密码" aria-label="密码">') +
+        (state.mode === 'register' ? '' : '') +
+        (state.mode === 'register'
+          ? '<div class="field" style="margin-top:10px"><label>注册角色</label>' +
+            '<select class="input" id="reg-role"><option value="学生">学生</option><option value="教师">教师</option><option value="职工">职工</option></select></div>' +
+            '<div class="field"><label>姓名</label><input class="input" id="reg-name" placeholder="请填写真实姓名"></div>' +
+            '<div class="field" id="field-idcard"><label>报考身份证号</label><input class="input" id="reg-idcard" placeholder="学生填写报考身份证号"></div>' +
+            '<div class="field" id="field-jobno" hidden><label>管理处发放工号</label><input class="input" id="reg-jobno" placeholder="教师 / 职工填写管理处发放的工号"></div>' +
+            '<div class="field-row"><div class="field"><label>手机号</label><input class="input" id="reg-phone" placeholder="选填"></div>' +
+            '<div class="field"><label>邮箱</label><input class="input" id="reg-email" placeholder="选填"></div></div>'
+          : '') +
+        '    <div class="code-row">' +
+        '      <input class="input" name="code" id="code" placeholder="请输入验证码" aria-label="验证码" maxlength="6">' +
+        '      <button class="btn" type="button" id="send-code">发送验证码</button>' +
+        '    </div>' +
+        (state.mode === 'login'
+          ? '    <div class="auth-row"><label class="checkbox"><input type="checkbox" id="remember" checked>7天免登录</label></div>' +
+            '    <button class="btn btn-gray auth-wide" type="button" id="quick-btn">快捷登录</button>' +
+            '    <div class="auth-two">' +
+            '      <button class="btn" type="submit">登录</button>' +
+            '      <button class="btn btn-gray" type="button" id="reset-btn">重置</button>' +
+            '    </div>'
+          : '') +
+        (state.mode === 'register'
+          ? '    <div class="auth-two">' +
+            '      <button class="btn" type="submit">注册</button>' +
+            '      <button class="btn btn-gray" type="button" id="to-login">登录</button>' +
+            '    </div>'
+          : '') +
+        (state.mode === 'reset'
+          ? '    <button class="btn auth-wide" type="submit" id="submit-btn">一键找回</button>'
+          : '') +
+        '  </form>' +
+        '  <div class="auth-tip">演示账号 2040101009，密码 123456（任意不少于 4 位的密码均可登录）</div>' +
+        '<div class="demo-roles" id="demo-roles"></div>' +
+        '  <div class="auth-foot">' +
+        '    <div class="auth-socials">' +
+        '      <button class="social qq" type="button" data-social="QQ" title="QQ登录">QQ</button>' +
+        '      <button class="social wx" type="button" data-social="微信" title="微信登录">微信</button>' +
+        '      <button class="social wb" type="button" data-social="微博" title="微博登录">微博</button>' +
+        '    </div>' +
+        '    <div class="links">' +
+        (state.mode === 'login'
+          ? '<a href="javascript:;" id="to-register">注册</a><a href="javascript:;" id="to-reset">忘记密码</a>'
+          : '<a href="javascript:;" id="to-login-2">返回登录</a>') +
+        '    </div>' +
+        '  </div>' +
+        '</div>';
+    },
+
+    mounted() {
+      const form = $('#auth-form');
+      const account = $('#account');
+
+      $$('.auth-tabs button').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          state.channel = btn.dataset.channel;
+          App.refresh();
+        });
+      });
+
+      $$('[data-social]').forEach((btn) => {
+        btn.addEventListener('click', () => toast(btn.dataset.social + '快捷登录为演示占位，请使用账号登录'));
+      });
+
+      const send = $('#send-code');
+      send && send.addEventListener('click', () => {
+        if (state.timer > 0) return;
+        state.timer = 60;
+        send.textContent = state.timer + 's 后重发';
+        const tick = setInterval(() => {
+          state.timer -= 1;
+          if (state.timer <= 0) {
+            clearInterval(tick);
+            send.textContent = '发送验证码';
+          } else {
+            send.textContent = state.timer + 's 后重发';
+          }
+        }, 1000);
+        App.onLeave(() => clearInterval(tick));
+        toast('验证码已发送，演示环境请输入任意 4 位数字');
+      });
+
+      const quick = $('#quick-btn');
+      quick && quick.addEventListener('click', () => {
+        account.value = '2040101009';
+        $('#password').value = '123456';
+        $('#code').value = '8888';
+        toast('已填入演示账号，点击登录即可');
+      });
+
+      // 四类演示角色：学生 / 教师 / 管理员 / 后勤，登录后进入各自权限的页面
+      const roleBox = $('#demo-roles');
+      if (roleBox) {
+        Api.get('/auth/demo', false).then((demolist) => {
+          roleBox.innerHTML = '<p class="demo-title">演示角色快捷登录</p>' +
+            demolist.map((d) =>
+              '<button type="button" class="demo-role" data-acc="' + esc(d.account) + '">' +
+              '<b>' + esc(d.role) + '</b><span>' + esc(d.name) + ' · ' + esc(d.org || d.account) + '</span>' +
+              '</button>').join('');
+          $$('[data-acc]', roleBox).forEach((btn) => btn.addEventListener('click', async () => {
+            btn.disabled = true;
+            try {
+              const result = await Api.post('/auth/login', { account: btn.dataset.acc, password: '123456' });
+              App.login(result.user);
+              toast('已以 ' + (result.user.role || '') + ' 身份登录');
+            } catch (e) {
+              toast(e.message);
+              btn.disabled = false;
+            }
+          }));
+        }).catch(() => { roleBox.innerHTML = ''; });
+      }
+
+      const reset = $('#reset-btn');
+      reset && reset.addEventListener('click', () => {
+        form.reset();
+        toast('已重置输入内容');
+      });
+
+      const toRegister = $('#to-register');
+      toRegister && toRegister.addEventListener('click', () => { state.mode = 'register'; App.refresh(); });
+      const toReset = $('#to-reset');
+      toReset && toReset.addEventListener('click', () => { state.mode = 'reset'; App.refresh(); });
+      const toLogin = $('#to-login') || $('#to-login-2');
+      const toLogin2 = $('#to-login-2');
+      const backLogin = () => { state.mode = 'login'; App.refresh(); };
+      if (toLogin) toLogin.addEventListener('click', backLogin);
+      if (toLogin2) toLogin2.addEventListener('click', backLogin);
+
+      const regRole = $('#reg-role');
+      if (regRole) regRole.addEventListener('change', () => {
+        const isStudent = regRole.value === '学生';
+        $('#field-idcard').hidden = !isStudent;
+        $('#field-jobno').hidden = isStudent;
+      });
+
+      form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const submit = form.querySelector('button[type="submit"]');
+        const original = submit.textContent;
+        const data = {
+          account: account.value.trim(),
+          password: ($('#password') && $('#password').value) || '',
+          code: $('#code').value.trim()
+        };
+        if (!data.account) { toast('请输入学号 / 工号'); account.focus(); return; }
+        submit.disabled = true;
+        submit.textContent = '处理中…';
+        try {
+          if (state.mode === 'login') {
+            const result = await Api.post('/auth/login', data);
+            App.login(result.user);
+            toast('登录成功，欢迎回来');
+          } else if (state.mode === 'register') {
+            const regBody = {
+              account: data.account,
+              password: data.password,
+              role: ($('#reg-role') && $('#reg-role').value) || '学生',
+              name: ($('#reg-name') && $('#reg-name').value.trim()) || '',
+              idCard: ($('#reg-idcard') && $('#reg-idcard').value.trim()) || '',
+              jobNo: ($('#reg-jobno') && $('#reg-jobno').value.trim()) || '',
+              phone: ($('#reg-phone') && $('#reg-phone').value.trim()) || '',
+              email: ($('#reg-email') && $('#reg-email').value.trim()) || ''
+            };
+            await Api.post('/auth/register', regBody);
+            toast('注册申请已提交，待管理处审核通过后可登录');
+            state.mode = 'login';
+            App.refresh();
+          } else {
+            const result = await Api.post('/auth/reset', data);
+            toast(result.message || '已提交找回申请');
+            state.mode = 'login';
+            App.refresh();
+          }
+        } catch (err) {
+          toast(err.message);
+        } finally {
+          submit.disabled = false;
+          submit.textContent = original;
+        }
+      });
+    }
+  };
+})();

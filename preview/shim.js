@@ -1,0 +1,74 @@
+/* 在线预览（GitHub Pages）：把 /api 请求替换为构建时抓取的真实数据快照，只读演示 */
+(function () {
+  var FIX = window.__FIX || {};
+  var ACCS = [['2040101009', '学生'], ['T2030001', '教师'], ['admin001', '管理员'], ['logi001', '后勤'], ['F2010001', '财务']];
+  var qs = new URLSearchParams(location.search);
+  var acc = qs.get('account');
+  if (!acc) {
+    location.replace('?autologin=1&account=2040101009#/home');
+    return;
+  }
+  if (sessionStorage.getItem('__preview_acc') !== acc) {
+    try { sessionStorage.clear(); } catch (e) {}
+    sessionStorage.setItem('__preview_acc', acc);
+  }
+  var MAP = FIX[acc] || {};
+  var ANY = {};
+  for (var r in FIX) { for (var k in FIX[r]) { if (!(k in ANY)) ANY[k] = FIX[r][k]; } }
+
+  var nativeFetch = window.fetch ? window.fetch.bind(window) : null;
+  window.__PREVIEW_MODE = true;
+
+  function norm(u) {
+    var s = String(u);
+    var i = s.indexOf('/api');
+    return i >= 0 ? s.substring(i) : s;
+  }
+  function lookup(m, p, body, src) {
+    if (m === 'GET') {
+      if (src['GET ' + p]) return src['GET ' + p];
+      var bare = p.split('?')[0];
+      for (var k in src) { if (k.indexOf('GET ' + bare) === 0) return src[k]; }
+    } else {
+      if (src[m + ' ' + p + ' ' + body]) return src[m + ' ' + p + ' ' + body];
+      var pre = m + ' ' + p + ' ';
+      for (var k2 in src) { if (k2.indexOf(pre) === 0) return src[k2]; }
+      for (var k3 in src) { if (k3.indexOf(m + ' ' + p) === 0) return src[k3]; }
+    }
+    return null;
+  }
+
+  window.fetch = function (input, init) {
+    var raw = (typeof input === 'string') ? input : (input && input.url) || '';
+    if (raw.indexOf('/api') < 0) { return nativeFetch ? nativeFetch(input, init) : Promise.reject(new Error('no fetch')); }
+    var m = ((init && init.method) || (input && input.method) || 'GET').toUpperCase();
+    var body = (init && init.body) || '';
+    var p = norm(raw);
+    var hit = lookup(m, p, body, MAP);
+    if (hit == null) hit = lookup(m, p, body, ANY);
+    if (hit == null) {
+      if (window.console) console.info('[preview] 未收录接口', m, p);
+      hit = JSON.stringify({ code: 1, message: '在线预览为只读演示，该操作未开放' });
+    }
+    return Promise.resolve(new Response(hit, { status: 200, headers: { 'Content-Type': 'application/json; charset=utf-8' } }));
+  };
+
+  var css = document.createElement('style');
+  css.textContent = '#pv-bar{position:fixed;left:12px;bottom:12px;z-index:99999;display:flex;gap:6px;align-items:center;background:rgba(255,255,255,.94);border:1px solid rgba(28,143,196,.25);border-radius:999px;padding:5px 8px;box-shadow:0 6px 20px rgba(15,60,90,.14);font:12px/1 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif}'
+    + '#pv-bar b{color:#1C8FC4;font-weight:600;padding:0 4px}'
+    + '#pv-bar a{text-decoration:none;color:#4a6572;padding:5px 9px;border-radius:999px;transition:.18s}'
+    + '#pv-bar a:hover{background:#eaf6fb;color:#1C8FC4}'
+    + '#pv-bar a.on{background:#1C8FC4;color:#fff}';
+  document.head.appendChild(css);
+
+  document.addEventListener('DOMContentLoaded', function () {
+    var bar = document.createElement('div');
+    bar.id = 'pv-bar';
+    var html = '<b>预览角色</b>';
+    for (var i = 0; i < ACCS.length; i++) {
+      html += '<a href="?autologin=1&account=' + ACCS[i][0] + '#/home" class="' + (ACCS[i][0] === acc ? 'on' : '') + '">' + ACCS[i][1] + '</a>';
+    }
+    bar.innerHTML = html;
+    document.body.appendChild(bar);
+  });
+})();
