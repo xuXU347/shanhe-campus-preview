@@ -56,10 +56,46 @@
   var css = document.createElement('style');
   css.textContent = '#pv-bar{position:fixed;left:12px;bottom:12px;z-index:99999;display:flex;gap:6px;align-items:center;background:rgba(255,255,255,.94);border:1px solid rgba(28,143,196,.25);border-radius:999px;padding:5px 8px;box-shadow:0 6px 20px rgba(15,60,90,.14);font:12px/1 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif}'
     + '#pv-bar b{color:#1C8FC4;font-weight:600;padding:0 4px}'
-    + '#pv-bar a{text-decoration:none;color:#4a6572;padding:5px 9px;border-radius:999px;transition:.18s}'
+    + '#pv-bar a{text-decoration:none;color:#4a6572;padding:5px 9px;border-radius:999px;transition:.18s;white-space:nowrap}'
     + '#pv-bar a:hover{background:#eaf6fb;color:#1C8FC4}'
-    + '#pv-bar a.on{background:#1C8FC4;color:#fff}';
+    + '#pv-bar a.on{background:#1C8FC4;color:#fff}'
+    + '@media (max-width:640px){'
+    + '#pv-bar{left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom,0px) + 74px);gap:2px;padding:3px 6px;font-size:11px;box-shadow:0 4px 14px rgba(15,60,90,.16)}'
+    + '#pv-bar b{display:none}'
+    + '#pv-bar a{padding:4px 7px}'
+    + '}';
   document.head.appendChild(css);
+
+  function enhanceImg(el) {
+    if (!el || el.tagName !== 'IMG') return;
+    if (!el.getAttribute('decoding')) el.setAttribute('decoding', 'async');
+    if (el.__pvHooked) return;
+    el.__pvHooked = 1;
+    el.addEventListener('error', function () {
+      if (el.dataset.pvRetry) return;
+      el.dataset.pvRetry = '1';
+      var src = el.getAttribute('src');
+      if (!src) return;
+      setTimeout(function () { el.setAttribute('src', src); }, 600);
+    });
+  }
+  function scanImgs(root) {
+    if (!root || root.nodeType !== 1) return;
+    if (root.tagName === 'IMG') enhanceImg(root);
+    var list = root.getElementsByTagName ? root.getElementsByTagName('img') : [];
+    for (var i = 0; i < list.length; i++) enhanceImg(list[i]);
+  }
+  document.addEventListener('DOMContentLoaded', function () {
+    scanImgs(document.body);
+    try {
+      new MutationObserver(function (muts) {
+        for (var i = 0; i < muts.length; i++) {
+          var added = muts[i].addedNodes;
+          for (var j = 0; j < added.length; j++) scanImgs(added[j]);
+        }
+      }).observe(document.body, { childList: true, subtree: true });
+    } catch (e) {}
+  });
 
   document.addEventListener('DOMContentLoaded', function () {
     var bar = document.createElement('div');
