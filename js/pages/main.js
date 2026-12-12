@@ -2,6 +2,10 @@
 (function () {
   window.Pages = window.Pages || {};
 
+  /* 图片版本号：换图后改这里，浏览器会重新拉取，避免旧缓存继续显示老照片 */
+  const IMG_V = '20261211c';
+  const imgUrl = (u) => esc(u) + (!u || u.indexOf('?') >= 0 ? '' : '?v=' + IMG_V);
+
   /* ------------------------------------------------------------------ 首页 */
   window.Pages.home = {
     title: '首页',
@@ -16,7 +20,7 @@
       const slides = banners.map((b) =>
         '<div class="banner-slide">' +
         '  <a href="' + esc(b.link) + '">' +
-        '    <img src="' + esc(b.image) + '" alt="' + esc(b.title) + '">' +
+        '    <img src="' + imgUrl(b.image) + '" alt="' + esc(b.title) + '">' +
         '    <span class="banner-cap">' + esc(b.title) + '</span>' +
         '  </a>' +
         '</div>').join('');
@@ -31,7 +35,7 @@
 
       const activityHtml = activities.map((a) =>
         '<a class="activity" href="' + esc(a.path || '#/notice') + '">' +
-        '  <img src="' + esc(a.image) + '" alt="' + esc(a.title) + '" loading="lazy">' +
+        '  <img src="' + imgUrl(a.image) + '" alt="' + esc(a.title) + '" loading="lazy">' +
         '  <div class="txt">' +
         '    <h3>' + esc(a.title) + '</h3>' +
         '    <p>' + esc(a.desc) + '</p>' +
@@ -55,19 +59,20 @@
           '</a>';
       }
 
-      // 学生事务审批：仅审批角色、且确有「待审批」事项时置顶展示，处理完自动收起
+      // 学生事务审批：按当前岗位所在阶段统计「待我处理」，处理完自动收起
       let affairsBar = '';
       if (App.can('affairs') && myRole !== '学生') {
+        const myStage = myRole === '管理员' ? '管理处审批' : '教师审批';
         let pending = 0;
         try {
-          const list = await Api.get('/approvals');
-          pending = list.filter((a) => a.status === '待审批' && !a.done).length;
+          const list = await Api.get('/approvals?stage=' + encodeURIComponent(myStage) + '&pending=1');
+          pending = (list || []).length;
         } catch (e) { /* 忽略统计失败 */ }
         if (pending > 0) {
           affairsBar = '<a class="home-affairs" href="#/affairs">' +
             '<span class="ha-icon">' + icon('class') + '</span>' +
             '<span class="ha-txt"><b>学生事务审批</b>' +
-            '<em>请假 · 出入校 · 学生证明，待审批 ' + pending + ' 项</em></span>' +
+            '<em>' + (myRole === '管理员' ? '二阶段管理处终审' : '一阶段教师审批') + '，待处理 ' + pending + ' 项</em></span>' +
             '<span class="ha-go">立即处理 ›</span>' +
             '</a>';
         }
@@ -144,7 +149,7 @@
 
       const items = filtered.map((n) =>
         '<a class="notice-item" href="#/notice/' + esc(n.id) + '">' +
-        '  <img class="thumb" src="' + esc(n.image) + '" alt="" loading="lazy">' +
+        '  <img class="thumb" src="' + imgUrl(n.image) + '" alt="" loading="lazy">' +
         '  <div class="body">' +
         '    <h3>' + esc(n.title) + '</h3>' +
         '    <p>' + esc(n.summary) + '</p>' +
@@ -183,7 +188,7 @@
         '<article class="detail">' +
         '  <h1>' + esc(item.title) + '</h1>' +
         '  <div class="meta"><span class="tag">' + esc(item.type) + '</span><span>' + esc(item.date) + '</span><span>宣传部</span></div>' +
-        '  <img class="cover" src="' + esc(item.image) + '" alt="">' +
+        '  <img class="cover" src="' + imgUrl(item.image) + '" alt="">' +
         paragraphs +
         '</article>';
     }
@@ -235,6 +240,7 @@
       p.teaching = u.teaching && u.teaching.courses ? u.teaching : (p.teaching || {});
 
       const rows = [];
+      rows.push({ name: '我的私信', icon: 'notice', path: '#/chat' });
       if (role === '学生') {
         rows.push(
           { name: '我的简历', icon: 'profile', path: '#/resume' },
@@ -276,17 +282,25 @@
 
       const rowHtml = rows.map((r) =>
         '<a class="row" href="' + r.path + '">' + icon(r.icon, 'ico') +
-        '<span class="label">' + esc(r.name) + '</span><span class="chev">›</span></a>').join('');
+        '<span class="label">' + esc(r.name) + '</span><span class="chev">›</span></a>').join('') +
+        (['教师', '职工', '后勤', '财务处'].indexOf(role) >= 0
+          ? '<a class="row" href="javascript:;" id="mine-resign">' + icon('notice', 'ico') +
+            '<span class="label">离职申请</span><span class="chev">›</span></a>'
+          : '');
 
       let infoMeta = '';
       if (role === '学生') {
-        infoMeta = '<p class="meta">学号：' + esc(p.studentNo) + '　班级：' + esc(p.className) + '</p>' +
+        infoMeta = '<p class="meta">学号：' + esc(p.studentNo) + '　班级：' + esc(p.className) + '　学籍：' + esc(p.rosterType === 'students' ? (p.status || '在籍') : '在籍') + '</p>' +
           '<p class="meta">专业：' + esc(p.major) + '　　学院：' + esc(p.college) + '</p>' +
-          '<p class="meta">宿舍：' + esc(p.dorm || '未填写') + '　手机：' + esc(p.phone || '未填写') + '</p>';
+          '<p class="meta">宿舍：' + esc(p.dorm || '未填写') + '　手机：' + esc(p.phone || '未填写') + '</p>' +
+          (p.status === '毕业'
+            ? '<p class="meta">已毕业：学籍状态由教务处维护，如需办理证明请联系学生工作处</p>'
+            : '');
       } else if (role === '教师') {
         const teaching = p.teaching || {};
         const courses = (teaching.courses || []).map((c) => c.name + '（' + c.progress + ' · ' + c.students + ' 人）').join('、');
-        infoMeta = '<p class="meta">职位：' + esc(p.position || '教师') + '　学院：' + esc(p.org || p.college || '') + '</p>' +
+        infoMeta = '<p class="meta">职位：' + esc(p.position || '教师') + '　学院：' + esc(p.org || p.college || '') +
+          '　状态：' + esc(p.rosterType === 'teachers' ? (p.status || '在编') : '在编') + '</p>' +
           '<p class="meta">教学班级：' + esc((teaching.classes || []).join('、') || '—') + '</p>' +
           '<p class="meta">授课课程：' + esc(courses || '—') + '</p>';
       } else if (role === '财务处') {
@@ -319,6 +333,27 @@
         const ok = await dialog({ title: '退出登录', message: '退出后需要重新登录才能查看个人信息。', confirm: '退出' });
         if (ok) App.logout();
       });
+      const resign = $('#mine-resign');
+      if (resign) {
+        resign.addEventListener('click', async () => {
+          let reason = '个人原因';
+          const ok = await modal({
+            title: '离职申请',
+            body: '<div class="field"><label>离职原因</label><input class="input" id="rs-reason" placeholder="请填写离职原因"></div>' +
+              '<p class="tiny muted">提交后由管理处审批，审批通过后名册状态改为「已离职」。</p>',
+            actions: [{ label: '取消', value: null, ghost: true }, { label: '提交申请', value: 'ok' }],
+            onMount(box) {
+              const el = box.querySelector('#rs-reason');
+              el.addEventListener('input', () => { reason = el.value; });
+            }
+          });
+          if (ok !== 'ok') return;
+          try {
+            const r = await Api.post('/resignations', { reason: reason || '个人原因' });
+            toast((r && r.message) || '离职申请已提交');
+          } catch (e) { toast(e.message); }
+        });
+      }
     }
   };
 })();

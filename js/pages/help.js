@@ -95,23 +95,17 @@
       const badge = (s) => '<span class="er-status ' +
         (s === '待接单' ? 'wait' : s === '配送中' ? 'doing' : s === '已取消' ? 'cancel' : 'done') + '">' + esc(s || '待接单') + '</span>';
 
-      const items = list.map((e) => {
-        const status = e.status || (e.accepted ? '配送中' : '待接单');
-        let op;
-        if (status === '待接单') {
-          const self = myAcc && myAcc === e.publisherAccount;
-          op = (canTake && !self)
-            ? '<button class="btn btn-sm right" style="margin-left:auto" type="button" data-accept="' + esc(e.id) + '">接取订单</button>'
-            : '<span class="tiny muted right" style="margin-left:auto">' + (self ? '自己发布的订单' : '仅学生、教师可接单') + '</span>';
-        } else if (status === '配送中') {
-          op = e.rider === me
-            ? '<button class="btn btn-sm right" style="margin-left:auto" type="button" data-deliver="' + esc(e.id) + '">确认送达</button>'
-            : '<span class="btn btn-sm btn-gray right" style="margin-left:auto">配送中</span>';
-        } else if (status === '已取消') {
-          op = '<span class="btn btn-sm btn-gray right" style="margin-left:auto">已取消</span>';
-        } else {
-          op = '<span class="btn btn-sm btn-gray right" style="margin-left:auto">已送达</span>';
-        }
+      // 大厅只放「待接单」；已被接取的订单移入「我的订单 · 待配送」，不再在大厅出现
+      const hall = list.filter((e) => (e.status || (e.accepted ? '配送中' : '待接单')) === '待接单');
+      const myDoing = list.filter((e) => (e.status || '') === '配送中' && myAcc && e.riderAccount === myAcc);
+      const myPosted = list.filter((e) => myAcc && e.publisherAccount === myAcc && (e.status || '') === '配送中');
+
+      const items = hall.map((e) => {
+        const status = '待接单';
+        const self = myAcc && myAcc === e.publisherAccount;
+        const op = (canTake && !self)
+          ? '<button class="btn btn-sm right" style="margin-left:auto" type="button" data-accept="' + esc(e.id) + '">接取订单</button>'
+          : '<span class="tiny muted right" style="margin-left:auto">' + (self ? '自己发布的订单' : '仅学生、教师可接单') + '</span>';
         return '<article class="errand">' +
           '  <div class="top" style="display:flex;align-items:baseline;gap:10px">' +
           '    <h3>' + esc(e.title) + '</h3>' + badge(status) +
@@ -120,11 +114,17 @@
           '  <p class="desc">' + esc(e.desc) + '</p>' +
           '  <div class="foot">' +
           '    <span class="pub">' + esc(e.publisher) + ' · ' + esc(e.time || '') + '</span>' +
-          (e.rider ? '<span class="tiny muted">接单人 ' + esc(e.rider) + '</span>' : '') +
           op +
           '  </div>' +
           '</article>';
       }).join('');
+
+      const myBar = (myDoing.length || myPosted.length)
+        ? '<div style="display:flex;flex-wrap:wrap;gap:8px;padding:10px 14px;background:#F2F9FA;border-bottom:1px solid #DCEDF0">' +
+          (myDoing.length ? '<a class="btn btn-sm" href="#/myOrders">我的待配送（' + myDoing.length + '）</a>' : '') +
+          (myPosted.length ? '<a class="btn btn-sm btn-ghost" href="#/myOrders">我发布的进行中（' + myPosted.length + '）</a>' : '') +
+          '<span class="tiny muted" style="align-self:center">送达请在「我的订单 · 待配送」确认</span></div>'
+        : '';
 
       const form = errandFormOpen
         ? '<div style="padding:12px;background:#F7FBFC;border-bottom:1px solid #E7F0F2">' +
@@ -142,10 +142,11 @@
       return '' +
         '<div class="errand-head">' +
         '  <button class="btn btn-sm" type="button" id="er-open">发布任务 ↗</button>' +
-        '  <button class="btn btn-sm btn-ghost" type="button" id="er-mine">订单管理 / 接取的订单</button>' +
+        '  <button class="btn btn-sm btn-ghost" type="button" id="er-mine">我的订单 · 待配送</button>' +
         '</div>' +
         form +
-        '<div class="errand-list">' + (items || '<p class="empty">暂无跑腿任务</p>') + '</div>';
+        myBar +
+        '<div class="errand-list">' + (items || '<p class="empty">大厅暂时没有待接单的跑腿任务</p>') + '</div>';
     },
 
     mounted() {
@@ -154,7 +155,7 @@
       const cancel = $('#er-cancel');
       cancel && cancel.addEventListener('click', () => { errandFormOpen = false; App.refresh(); });
       const mine = $('#er-mine');
-      mine && mine.addEventListener('click', () => App.go('#/errandBoard'));
+      mine && mine.addEventListener('click', () => App.go('#/myOrders'));
 
       $$('[data-accept]').forEach((btn) => btn.addEventListener('click', async () => {
         btn.disabled = true;
@@ -164,19 +165,7 @@
             account: myAcc,
             role: myRole
           });
-          toast('接取成功，可在「订单管理」里确认送达');
-          App.refresh();
-        } catch (e) {
-          toast(e.message);
-          btn.disabled = false;
-        }
-      }));
-
-      $$('[data-deliver]').forEach((btn) => btn.addEventListener('click', async () => {
-        btn.disabled = true;
-        try {
-          await Api.post('/errands/' + btn.dataset.deliver + '/deliver', {});
-          toast('订单已送达，酬金已自动发放至校园卡');
+          toast('接取成功，订单已移入「我的订单 · 待配送」');
           App.refresh();
         } catch (e) {
           toast(e.message);

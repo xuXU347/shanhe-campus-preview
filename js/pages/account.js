@@ -83,7 +83,9 @@
         '<div class="mate">' +
         '  <img src="' + esc(m.avatar) + '" alt="">' +
         '  <span class="name">' + esc(m.name) + (m.role ? '<span class="role">' + esc(m.role) + '</span>' : '') + '</span>' +
-        '  <button class="btn btn-sm right" type="button" data-chat-id="' + esc(m.id) + '" data-chat-name="' + esc(m.name) + '">私聊</button>' +
+        (m.account
+          ? '<button class="btn btn-sm right" type="button" data-chat-id="' + esc(m.account) + '" data-chat-name="' + esc(m.name) + '">私聊</button>'
+          : '<span class="tiny muted right">未开通账号</span>') +
         '</div>').join('');
 
       return '' +
@@ -432,30 +434,133 @@
     }
   };
 
-  /* ------------------------------------------------------------------ 私聊会话 */
+/* ------------------------------------------------------------------ 私信（多角色互通） */
+  // 头像配色：按姓名哈希取一个稳定底色，模仿 QQ 会话列表的彩色头像
+  const CHAT_COLORS = ['#4C9EF0', '#5AB98A', '#E39A4C', '#9C7BE8', '#E1686F', '#3FB6C4'];
+
+  function chatAvatar(name) {
+    const n = String(name || '?');
+    let h = 0;
+    for (let i = 0; i < n.length; i += 1) h = (h * 31 + n.charCodeAt(i)) % 997;
+    const color = CHAT_COLORS[h % CHAT_COLORS.length];
+    return '<span class="qq-avatar" style="background:' + color + '">' + esc(n.slice(0, 1)) + '</span>';
+  }
+
+  function chatContactRow(c) {
+    const disabled = c.account ? '' : ' is-off';
+    return '<a class="qq-contact' + disabled + '" href="#/chat/' + encodeURIComponent(c.account || '') + '/' +
+      encodeURIComponent(c.name || '') + '" data-role="' + esc(c.role || '') + '" data-name="' + esc(c.name || '') + '">' +
+      chatAvatar(c.name) +
+      '<span class="qq-info"><b>' + esc(c.name || c.account) + '</b>' +
+      '<em>' + esc(c.org || c.className || '—') + '</em></span>' +
+      '<span class="qq-role">' + esc(c.role || '') + '</span></a>';
+  }
+
   window.Pages.chat = {
-    title: '私聊',
+    title: '私信',
     back: true,
     async render(params) {
-      const withId = params.withId;
-      const withUser = params.withUser || '同学';
-      let thread = null;
-      try { thread = await Api.get('/messages/' + encodeURIComponent(withId)); } catch (e) { thread = null; }
-      const msgs = (thread && thread.messages) || [];
-      const bubbles = msgs.map((m) =>
-        '<div class="chat-b ' + (m.from === 'me' ? 'me' : 'them') + '">' +
-        '<div class="chat-bubble">' + esc(m.text) + '</div><div class="chat-time">' + esc(m.time || '') + '</div></div>').join('');
+      const me = App.state.user || {};
+      const withId = params.withId || '';
+
+      if (!withId) {
+        const [d, contacts] = await Promise.all([Api.get('/chats', false), Api.get('/chats/contacts', false)]);
+        const threadList = d.threads || [];
+        const unreadAll = threadList.reduce((s, t) => s + Number(t.unread || 0), 0);
+        const threads = threadList.map((t) =>
+          '<a class="qq-thread" href="#/chat/' + encodeURIComponent(t.peer) + '/' + encodeURIComponent(t.peerName || '') + '">' +
+          chatAvatar(t.peerName || t.peer) +
+          '<span class="qq-info"><b>' + esc(t.peerName || t.peer) +
+          '<i class="qq-tag">' + esc(t.peerRole || '') + '</i></b>' +
+          '<em>' + (t.lastFromMe ? '我：' : '') + esc(t.last || '') + '</em></span>' +
+          '<span class="qq-side">' + esc(String(t.lastAt || '').slice(5)) +
+          (t.unread ? '<i class="qq-unread">' + t.unread + '</i>' : '') + '</span></a>').join('');
+        const contactRows = (contacts || []).map(chatContactRow).join('');
+        return '' +
+          '<div class="qq-head">' +
+          '  <div><h2>我的私信</h2><span class="small muted">' + threadList.length + ' 个会话 · ' + unreadAll + ' 条未读 · 与全校各角色直接沟通</span></div>' +
+          '  <button class="btn btn-sm" type="button" id="chat-new">＋ 发起新会话</button>' +
+          '</div>' +
+          '<div class="qq-threads">' + (threads || '<p class="empty">还没有会话，点右上角发起第一条私信</p>') + '</div>' +
+          '<div class="section" style="margin-top:18px"><h2>全校联系人</h2><span class="small muted">学生、教师、管理员、后勤、财务处都可直接私聊</span></div>' +
+          '<div class="qq-contacts">' + (contactRows || '<p class="empty">暂无可联系人员</p>') + '</div>';
+      }
+
+      const thread = await Api.get('/chats/thread?peer=' + encodeURIComponent(withId), false);
+      const msgs = thread.messages || [];
+      const bubbles = msgs.map((m) => {
+        const mine = m.from === (me.account || '');
+        return '<div class="qq-b ' + (mine ? 'me' : 'them') + '">' +
+          (mine ? '' : chatAvatar(m.fromName || '?')) +
+          '<div class="qq-b-main">' +
+          (mine ? '' : '<div class="qq-b-who">' + esc(m.fromName || '') + ' · ' + esc(m.fromRole || '') + '</div>') +
+          '<div class="qq-bubble">' + esc(m.text) + '</div>' +
+          '<div class="qq-b-time">' + esc(m.at || '') + '</div></div></div>';
+      }).join('');
+      const title = (params.withUser || thread.peerName || withId);
       return '' +
-        '<div class="chat-wrap" id="chat-wrap" data-with="' + esc(withId) + '" data-user="' + esc(withUser) + '">' +
-        '<div class="chat-list" id="chat-list">' + (bubbles || '<p class="empty">还没有聊天记录，发一条消息吧</p>') + '</div>' +
-        '<form class="chat-input" id="chat-form" autocomplete="off">' +
-        '<input class="input" id="chat-text" placeholder="输入消息…" autocomplete="off">' +
+        '<div class="qq-chat-head">' + chatAvatar(title) +
+        '<div><h2>' + esc(title) + '</h2><span class="small muted">' + esc(thread.peerRole || '') + ' · ' + esc(withId) + '</span></div></div>' +
+        '<div class="qq-chat" id="chat-wrap" data-with="' + esc(withId) + '">' +
+        '<div class="qq-chat-list" id="chat-list">' + (bubbles || '<p class="empty">还没有聊天记录，发一条消息吧</p>') + '</div>' +
+        '<form class="qq-input" id="chat-form" autocomplete="off">' +
+        '<input class="input" id="chat-text" placeholder="输入消息，回车发送…" autocomplete="off">' +
         '<button class="btn" type="submit">发送</button></form></div>';
     },
     mounted(params) {
-      const wrap = $('#chat-wrap');
-      const list = $('#chat-list');
+      const newBtn = $('#chat-new');
+      if (newBtn) {
+        newBtn.addEventListener('click', async () => {
+          const data = await Api.get('/chats/contacts', false);
+          const list = data || [];
+          const groups = [
+            { key: '全部', label: '全部' },
+            { key: '学生', label: '学生' },
+            { key: '教师', label: '教师' },
+            { key: '教职工', label: '教职工' },
+            { key: '管理', label: '管理处' }
+          ].map((g, i) => '<button type="button" class="qq-chip' + (i === 0 ? ' on' : '') +
+            '" data-group="' + g.key + '">' + g.label + '</button>').join('');
+          modal({
+            title: '发起新会话',
+            body: '<div class="qq-picker">' +
+              '<div class="qq-picker-top">' +
+              '<input class="input" id="qq-search" placeholder="搜索姓名 / 账号 / 班级 / 部门">' +
+              '</div>' +
+              '<div class="qq-groups" id="qq-groups">' + groups + '</div>' +
+              '<div class="qq-picker-list" id="qq-list">' + (list.map(chatContactRow).join('') || '<p class="empty">暂无可联系人员</p>') + '</div>' +
+              '<p class="tiny muted" style="padding:8px 14px">选好人即进入会话，消息会同步到管理员后台的私聊记录。</p>' +
+              '</div>',
+            actions: [{ label: '取消', value: null, ghost: true }]
+          });
+          const box = $('.qq-picker');
+          if (!box) return;
+          let group = '全部';
+          const apply = () => {
+            const kw = (($('#qq-search') || {}).value || '').trim().toLowerCase();
+            $$('#qq-list .qq-contact').forEach((row) => {
+              const role = row.dataset.role || '';
+              const name = row.dataset.name || '';
+              const okRole = group === '全部' ||
+                (group === '管理' ? ['管理员', '后勤', '财务处'].indexOf(role) >= 0 : role === group);
+              const okKw = !kw || (name + ' ' + row.textContent).toLowerCase().indexOf(kw) >= 0;
+              row.style.display = okRole && okKw ? '' : 'none';
+            });
+          };
+          const search = $('#qq-search');
+          if (search) search.addEventListener('input', apply);
+          $$('#qq-groups .qq-chip').forEach((chip) => chip.addEventListener('click', () => {
+            group = chip.dataset.group;
+            $$('#qq-groups .qq-chip').forEach((c) => c.classList.toggle('on', c === chip));
+            apply();
+          }));
+        });
+        return;
+      }
+
       const form = $('#chat-form');
+      if (!form) return;
+      const list = $('#chat-list');
       const input = $('#chat-text');
       form.addEventListener('submit', async (e) => {
         e.preventDefault();
@@ -463,7 +568,7 @@
         if (!text) return;
         input.value = '';
         try {
-          await Api.post('/messages/' + encodeURIComponent(params.withId), { text, withUser: params.withUser || '' });
+          await Api.post('/chats/send', { to: params.withId, text: text });
           App.refresh();
         } catch (err) { toast(err.message); }
       });
