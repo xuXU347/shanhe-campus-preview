@@ -5,7 +5,22 @@
   /* ------------------------------------------------------------------ 缴费 */
   let feeType = '学费';
 
-  function feePayBody(rec) {
+  function feePayBody(rec, card) {
+    if (card) {
+      const bal = Number(card.balance || 0);
+      const amt = Number(rec.amount || 0);
+      return '<div class="pay-box">' +
+        '<p class="pay-amount">¥ ' + amt.toFixed(2) + '</p>' +
+        '<p class="small muted">' + esc(rec.item) + ' · 应缴日期 ' + esc(rec.deadline) + '</p>' +
+        '<div class="kv-box" style="margin-top:10px">' +
+        '<p><b>支付方式</b><span>校园卡 ' + esc(card.cardNo || '') + '</span></p>' +
+        '<p><b>当前余额</b><span>¥ ' + bal.toFixed(2) + '</span></p>' +
+        '<p><b>扣款后余额</b><span>¥ ' + (bal - amt).toFixed(2) + '</span></p>' +
+        '<p><b>缴费项目</b><span>' + esc(rec.item) + '</span></p>' +
+        '</div>' +
+        '<p class="tiny muted" style="margin-top:8px">确认后从本人校园卡实时扣款，并写入校园卡消费流水、同步财务处；卡内余额不足会直接拦截。</p>' +
+        '</div>';
+    }
     return '<div class="pay-box">' +
       '<p class="pay-amount">¥ ' + Number(rec.amount).toFixed(2) + '</p>' +
       '<p class="small muted">' + esc(rec.item) + ' · 应缴日期 ' + esc(rec.deadline) + '</p>' +
@@ -21,79 +36,205 @@
       '</div>';
   }
 
+/* 账单制缴费：按学年推送；学生可本人缴费，教师职工只能查看本人记录，全校明细仅后台可见 */
+  let feeYear = '';
+  let feeMode = 'student'; // student=本人缴费 / admin=管理处代收可查全校 / staff=仅本人记录
+
+  function feeBadge(st) {
+    const s = st || '待缴';
+    const kind = s === '已缴' ? 'paid' : (s === '已退费' ? 'wait' : 'unpaid');
+    return '<span class="status ' + kind + '">' + esc(s) + '</span>';
+  }
+
+  function feeCard(r) {
+    const paid = r.status === '已缴';
+    const refunded = r.status === '已退费';
+    return '<article class="fee-card">' +
+      '<div class="top"><span class="amount">¥ ' + esc(Number(r.amount || 0).toFixed(2)) + '</span>' + feeBadge(r.status) + '</div>' +
+      '<div class="small" style="margin-top:4px">' + esc(r.item) + '</div>' +
+      '<div class="sub"><span>' + esc(r.type || '') + '</span><span>' + esc(r.year || '') + '</span>' +
+      '<span>应缴 ' + esc(r.deadline || '') + '</span>' +
+      (r.paidAt ? '<span>缴费 ' + esc(r.paidAt) + '</span><span>' + esc(r.channel || '') + '</span>' : '') + '</div>' +
+      '<div class="sub"><span>' + esc(r.name || '') + ' · ' + esc(r.className || '—') + '</span>' +
+      '<span class="tiny muted">' + esc(r.source || '') + (r.orderNo ? ' · ' + esc(r.orderNo) : '') + '</span></div>' +
+      (paid
+        ? '<div class="fee-ops"><span class="tiny muted">已缴费，可在财务处开具电子票据</span></div>'
+        : refunded
+          ? '<div class="fee-ops"><span class="tiny muted">已退费' + (r.refundAt ? '（' + esc(r.refundAt) + '）' : '') + '，无需再缴</span></div>'
+          : feeMode === 'student'
+            ? '<div class="fee-ops"><button class="btn btn-sm" type="button" data-pay="' + esc(r.id) + '">去缴费</button></div>'
+            : feeMode === 'admin'
+              ? '<div class="fee-ops"><button class="btn btn-sm btn-ghost" type="button" data-pay="' + esc(r.id) + '">代收</button></div>'
+              : '<div class="fee-ops"><span class="tiny muted">待缴 · 由财务处代收或从工资代扣</span></div>') +
+      '</article>';
+  }
+
+  function feeSummary(s) {
+    s = s || {};
+    return '<div class="ck-grid">' +
+      '<div class="ck-cell"><b>¥ ' + esc(Number(s.total || 0).toFixed(2)) + '</b><span>应缴合计</span></div>' +
+      '<div class="ck-cell"><b>¥ ' + esc(Number(s.paid || 0).toFixed(2)) + '</b><span>已缴金额</span></div>' +
+      '<div class="ck-cell"><b>¥ ' + esc(Number(s.unpaid || 0).toFixed(2)) + '</b><span>待缴金额</span></div>' +
+      '<div class="ck-cell"><b>' + esc(s.paidCount || 0) + '/' + esc((s.paidCount || 0) + (s.unpaidCount || 0)) + '</b><span>已缴笔数</span></div>' +
+      '</div>';
+  }
+
   window.Pages.fee = {
     title: '缴费',
     back: true,
     async render() {
       const role = (App.state.user && App.state.user.role) || App.state.profile.role || '学生';
-      const allTypes = ['学费', '学杂费', '上网费', '水电费'];
-      const types = role === '学生' ? allTypes : ['上网费', '水电费'];
-      if (types.indexOf(feeType) < 0) feeType = types[0];
-      const data = await Api.get('/fees?type=' + encodeURIComponent(feeType));
-      const tabs = types.map((t) =>
-        '<button type="button" class="' + (t === feeType ? 'on' : '') + '" data-type="' + t + '">' + t + '</button>').join('');
-
-      const records = (data.records || []).map((r) =>
-        '<article class="fee-card">' +
-        '  <div class="top">' +
-        '    <span class="amount">¥ ' + esc(Number(r.amount).toFixed(2)) + '</span>' +
-        '    <span class="status ' + (r.status === '已缴清' ? 'paid' : 'unpaid') + '">' + esc(r.status) + '</span>' +
-        '  </div>' +
-        '  <div class="small" style="margin-top:4px">' + esc(r.item) + '</div>' +
-        '  <div class="sub">' +
-        '    <span>应缴日期 ' + esc(r.deadline) + '</span>' +
-        (r.paidAt ? '<span>缴费时间 ' + esc(r.paidAt) + '</span><span>' + esc(r.channel) + '</span>' : '') +
-        '  </div>' +
-        (r.status === '已缴清'
-          ? '<div class="fee-ops"><span class="tiny muted">已缴费，可在财务处开具电子票据</span></div>'
-          : '<div class="fee-ops"><button class="btn btn-sm" type="button" data-pay="' + esc(r.id) + '">去缴费</button></div>') +
-        '</article>').join('');
+      const isStudent = role === '学生';
+      // 只有管理处 / 财务处 / 后勤能看全校账单与跨人查询，教师职工只保留本人记录
+      const isStaff = role === '管理员' || role === '财务处' || role === '后勤';
+      feeMode = isStaff ? 'admin' : (isStudent ? 'student' : 'staff');
+      const bind = await Api.get('/feeBills/binding', false);
+      const scope = isStaff ? 'all' : 'mine';
+      const first = await Api.get('/feeBills?scope=' + scope, false);
+      const years = first.years || [];
+      if (!feeYear || years.indexOf(feeYear) < 0) feeYear = first.year || '';
+      // 页面统一按「选定学年」取数，避免汇总写一学年、列表却是全部学年
+      const data = await Api.get('/feeBills?scope=' + scope + '&year=' + encodeURIComponent(feeYear || ''), false);
+      const bills = data.bills || [];
+      const unpaid = bills.filter((b) => b.status !== '已缴' && b.status !== '已退费');
+      const paid = bills.filter((b) => b.status === '已缴');
+      const refunded = bills.filter((b) => b.status === '已退费');
+      const edu = unpaid.filter((b) => (b.category || '教育类') === '教育类');
+      const life = unpaid.filter((b) => (b.category || '教育类') === '生活类');
+      const yearOpts = years.map((y) => '<option value="' + esc(y) + '"' + (y === feeYear ? ' selected' : '') + '>' + esc(y) + '学年</option>').join('');
+      const bindCard = '<div class="fee-bind">' +
+        '<span class="fb-avatar">' + esc((bind.account || '?').slice(-2)) + '</span>' +
+        '<span class="fb-main"><b>' + esc(bind.name || App.state.profile.name || bind.account) + '<i class="fb-role">' + esc(bind.role || role) + '</i></b>' +
+        '<em>身份证：' + esc(bind.idCardMasked || '未绑定') + '　' + esc(bind.className || '') + '</em>' +
+        '<em>缴费范围：' + esc(bind.category || '') + '　本学年待缴 ' + esc(bind.yearUnpaid != null ? Number(bind.yearUnpaid).toFixed(2) : Number(bind.unpaid || 0).toFixed(2)) + ' 元' +
+        (Math.abs(Number(bind.unpaid || 0) - Number(bind.yearUnpaid != null ? bind.yearUnpaid : bind.unpaid || 0)) > 0.005
+          ? '　合计待缴 ' + esc(Number(bind.unpaid || 0).toFixed(2)) + ' 元（含 ' + esc((bind.unpaidYears || []).join('、')) + '）'
+          : '　共 ' + esc(bind.unpaidCount || 0) + ' 笔待缴') + '</em></span>' +
+        '<span class="fb-side ' + (bind.bound ? 'ok' : 'warn') + '">' + (bind.bound ? '身份已绑定' : '待补全身份证') + '</span>' +
+        '</div>';
 
       return '' +
-        '<div class="split">' +
-        '  <div class="side-tabs">' + tabs + '</div>' +
-        '  <div class="split-main">' +
-        '    <h2>缴' + esc(feeType) + '</h2>' +
-        '    <div class="inline" style="margin-bottom:10px">' +
-        '      <input class="input" id="idcard" placeholder="请输入身份证号" value="4402**********0018">' +
-        '    </div>' +
-        '    <div style="display:flex;justify-content:center;margin-bottom:14px">' +
-        '      <button class="btn btn-sm" id="query-btn" style="min-width:120px">点击查询</button>' +
-        '    </div>' +
-        '    <p class="small" style="margin-bottom:10px">查询缴费情况如下，未缴清的项目可直接在线缴费</p>' +
-        (records || '<p class="empty">暂无该类型缴费记录</p>') +
-        '  </div>' +
-        '</div>';
+        '<div class="section" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">' +
+        '  <div><h2>' + (isStaff ? '全校缴费账单' : '我的缴费') + '</h2>' +
+        '  <span class="small muted">' + (isStaff ? '按学年统计已缴与未缴，可按身份证号核对个人账单' : (isStudent ? '学费、学杂费等按学年自动推送，缴费后同步财务处' : '本人缴费记录仅自己可见；住宿费、网费等生活类费用由财务处推送或从工资代扣')) + '</span></div>' +
+        '  <select class="input" id="fee-year" style="max-width:180px">' + yearOpts + '</select>' +
+        '</div>' +
+        '<div style="padding:0 12px">' + bindCard + '</div>' +
+        '<div style="padding:0 12px">' + feeSummary(data.summary) + '</div>' +
+        (isStaff
+          ? '<div class="fee-query-box">' +
+            '<div class="fee-query-head"><h2>身份证号查询</h2>' +
+            '<span class="small muted">管理处 / 财务处 / 后勤专用：输入 18 位身份证号核对本人或他人账单</span></div>' +
+            '<div class="fee-query-row">' +
+            '  <input class="input" id="fee-idcard" maxlength="18" placeholder="请输入 18 位身份证号" value="' + esc(bind.idCard || '') + '">' +
+            '  <button class="btn btn-sm" type="button" id="fee-query">查询</button>' +
+            '  <button class="btn btn-sm btn-ghost" type="button" id="fee-mine">查我自己的账单</button>' +
+            '</div>' +
+            '<div id="fee-query-result"></div>' +
+            '</div>'
+          : '<p class="tiny muted" style="padding:0 12px 4px">' + (isStudent
+            ? '仅展示本人账单，其他人的缴费记录不可查看；如需代查请到财务处。'
+            : '缴费记录仅本人可见，全校缴费明细只在管理处 / 财务处后台展示。') + '</p>') +
+        (edu.length
+        ? '<div class="section"><h2>教育类待缴</h2><span class="small muted">' + edu.length + ' 笔 · 学费 / 学杂费 / 教材费等（仅学生）</span></div>' +
+            '<div class="fee-list" style="padding:0 12px">' + edu.map(feeCard).join('') + '</div>'
+          : '') +
+        '<div class="section"><h2>生活类待缴</h2><span class="small muted">' + life.length + ' 笔 · 住宿费 / 网费 / 水费 / 电费等</span></div>' +
+        '<div class="fee-list" style="padding:0 12px">' + (life.length ? life.map(feeCard).join('') : '<p class="empty">暂无生活类待缴项目</p>') + '</div>' +
+        '<div class="section"><h2>缴费记录</h2><span class="small muted">' + paid.length + ' 笔已缴' + (refunded.length ? ' · ' + refunded.length + ' 笔已退费' : '') + '</span></div>' +
+        '<div class="fee-list" style="padding:0 12px 20px">' + ((paid.length || refunded.length) ? paid.concat(refunded).map(feeCard).join('') : '<p class="empty">还没有缴费记录</p>') + '</div>';
     },
 
     mounted() {
-      $$('.side-tabs button').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          feeType = btn.dataset.type;
+      const yearSel = $('#fee-year');
+      if (yearSel) {
+        yearSel.addEventListener('change', () => {
+          feeYear = yearSel.value;
           App.refresh();
         });
-      });
-      const q = $('#query-btn');
-      q && q.addEventListener('click', async () => {
-        const id = $('#idcard').value.trim();
-        if (!id) { toast('请输入身份证号'); return; }
-        q.disabled = true;
-        await new Promise((r) => setTimeout(r, 260));
-        q.disabled = false;
-        toast('查询完成，共 ' + $$('.fee-card').length + ' 条记录');
-      });
+      }
+      const q = $('#fee-query');
+      const mineBtn = $('#fee-mine');
+      if (mineBtn) {
+        mineBtn.addEventListener('click', async () => {
+          const bind = await Api.get('/feeBills/binding', false);
+          if (!bind.idCard) { toast('还没有绑定身份证，请联系管理处补全名册'); return; }
+          const input = $('#fee-idcard');
+          if (input) input.value = bind.idCard;
+          if (q) q.click();
+        });
+      }
+      if (q) {
+        q.addEventListener('click', async () => {
+          const id = ($('#fee-idcard') || {}).value || '';
+          const clean = id.replace(/[^0-9Xx]/g, '').toUpperCase();
+          const box = $('#fee-query-result');
+          if (clean.length !== 18) {
+            toast('请输入完整的 18 位身份证号');
+            return;
+          }
+          q.disabled = true;
+          try {
+            // 身份证查询跨学年统计：新生入学、往年欠费都能一次看全
+            const r = await Api.get('/feeBills?scope=query&idCard=' + encodeURIComponent(clean), false);
+            const p = r.person;
+            if (!p) {
+              box.innerHTML = '<p class="empty">未在预录名册中找到该身份证号，请联系管理处先预入学生信息（预入后自动推送学费、学杂费）</p>';
+              return;
+            }
+            const bills = r.bills || [];
+            const s = r.summary || {};
+            box.innerHTML = '<div class="ck-card" style="margin-bottom:10px">' +
+              '<div class="who"><b>' + esc(p.name) + '</b><span>' + esc(p.account) + ' · ' + esc(p.className || '—') + ' · ' + esc(p.status || '') + '</span></div>' +
+              '<span class="ck-badge ' + (s.unpaid > 0 ? 'warn' : 'ok') + '">' + (s.unpaid > 0 ? '待缴 ¥' + Number(s.unpaid).toFixed(2) : '已缴清') + '</span>' +
+              '</div>' +
+              (bills.length
+                ? bills.map((b) => '<article class="fee-card"><div class="top"><span class="amount">¥ ' + esc(Number(b.amount).toFixed(2)) + '</span>' + feeBadge(b.status) + '</div>' +
+                  '<div class="small">' + esc(b.item) + '</div><div class="sub"><span>' + esc(b.year) + '</span><span>应缴 ' + esc(b.deadline) + '</span>' +
+                  (b.paidAt ? '<span>缴费 ' + esc(b.paidAt) + '</span>' : '') + '</div></article>').join('')
+                : '<p class="empty">该生暂无待缴项目（已按全部学年核对）</p>');
+          } catch (e) {
+            toast(e.message);
+          } finally {
+            q.disabled = false;
+          }
+        });
+      }
 
       $$('[data-pay]').forEach((btn) => btn.addEventListener('click', async () => {
-        const data = await Api.get('/fees?type=' + encodeURIComponent(feeType));
-        const rec = (data.records || []).filter((r) => r.id === btn.dataset.pay)[0];
-        if (!rec) return;
-        let channel = '校园卡';
-        const channels = ['校园卡', '对公转账', '微信支付', '支付宝'];
-        const channelBox = '<div class="amt-grid" id="pay-channel">' + channels.map((c, i) =>
-          '<button type="button" class="amt-btn' + (i === 0 ? ' on' : '') + '" data-ch="' + esc(c) + '">' + esc(c) + '</button>').join('') + '</div>';
+        const id = btn.dataset.pay;
+        const data = await Api.get('/feeBills?scope=' + (App.state.user && (App.state.user.role === '管理员' || App.state.user.role === '财务处') ? 'all' : 'mine'), false);
+        const rec = (data.bills || []).filter((r) => r.id === id)[0];
+        if (!rec) { toast('账单不存在或已刷新，请重新进入'); return; }
+        const me = (App.state.user && App.state.user.account) || '';
+        const isOwner = !!me && me === rec.account;
+        const staffSide = ['管理员', '财务处', '后勤'].indexOf((App.state.user || {}).role) >= 0;
+        // 校园卡只能给自己刷：先取本人卡余额与状态，余额不足或卡片异常时不允许选卡
+        let card = null;
+        if (isOwner) {
+          try {
+            const nfc = await Api.get('/nfc?account=' + encodeURIComponent(me), false);
+            card = nfc.card || (nfc.balance != null ? nfc : (nfc.data || null));
+          } catch (e) { card = null; }
+        }
+        const bal = card ? Number(card.balance || 0) : 0;
+        const cardOk = !!card && (card.status || '正常') === '正常' && bal >= Number(rec.amount || 0);
+        const channels = (isOwner && card ? ['校园卡'] : []).concat(['对公转账', '微信支付', '支付宝']);
+        let channel = cardOk ? '校园卡' : channels[0];
+        const channelBox = '<div class="amt-grid" id="pay-channel">' + channels.map((c) => {
+          const off = c === '校园卡' && !cardOk;
+          return '<button type="button" class="amt-btn' + (c === channel && !off ? ' on' : '') + (off ? ' off' : '') +
+            '" data-ch="' + esc(c) + '"' + (off ? ' disabled' : '') + '>' + esc(c) + '</button>';
+        }).join('') + '</div>' +
+          (card
+            ? '<p class="tiny muted" style="margin:6px 0 0">校园卡（' + esc(card.cardNo || '') + '）余额 ¥ ' + bal.toFixed(2) +
+              (cardOk ? '，可刷本笔 ¥ ' + Number(rec.amount || 0).toFixed(2)
+                : (bal < Number(rec.amount || 0) ? '，余额不足以支付本笔 ¥ ' + Number(rec.amount || 0).toFixed(2) + '，请先充值' : '，卡片状态 ' + esc(card.status || ''))) +
+              '</p>'
+            : (isOwner ? '' : '<p class="tiny muted" style="margin:6px 0 0">不是本人账单，只能由财务处对公转账或线上支付，校园卡不可代刷</p>'));
         const ok = await modal({
           title: '缴费',
-          body: channelBox + feePayBody(rec),
+          body: channelBox + feePayBody(rec, channel === '校园卡' ? card : null),
           actions: [
             { label: '稍后缴费', value: null, ghost: true },
             { label: '已完成缴费', value: 'done' }
@@ -101,15 +242,22 @@
           onMount(box) {
             const grid = box.querySelector('#pay-channel');
             $$('[data-ch]', grid).forEach((b) => b.addEventListener('click', () => {
+              if (b.disabled) return;
               channel = b.dataset.ch;
               $$('[data-ch]', grid).forEach((x) => x.classList.toggle('on', x === b));
+              // 选校园卡就展示扣款明细，选转账才展示对公收款码
+              const holder = box.querySelector('.pay-box');
+              if (holder) holder.innerHTML = feePayBody(rec, channel === '校园卡' ? card : null).replace(/^<div class="pay-box">|<\/div>$/g, '');
             }));
           }
         });
         if (ok !== 'done') return;
+        if (channel === '校园卡' && !cardOk) { toast('校园卡余额不足或状态异常，请先充值后再缴'); return; }
         try {
-          await Api.post('/fees/' + rec.id + '/pay', { channel });
-          toast('缴费成功，已同步至财务系统');
+          await Api.post('/feeBills/' + rec.id + '/pay', { channel });
+          toast(channel === '校园卡'
+            ? '缴费成功，已从校园卡扣除 ¥ ' + Number(rec.amount || 0).toFixed(2) + '，余额 ¥ ' + Math.max(0, bal - Number(rec.amount || 0)).toFixed(2)
+            : '缴费成功，已同步财务处');
           App.refresh();
         } catch (e) {
           toast(e.message);
@@ -118,74 +266,358 @@
     }
   };
 
-  /* ------------------------------------------------------------------ 签到 */
-  let checkinMode = '手势打卡';
+  /* ------------------------------------------------------------------ 签到 / 考勤 */
+  // 学生 = 上课签到（任课教师发起）；教师 / 职工 / 后勤 / 财务 / 管理员 = 上下班打卡
+  function ckKind(status) {
+    if (status === '正常' || status === '出勤') return 'ok';
+    if (status === '迟到' || status === '早退' || status === '请假' || status === '未签到') return 'warn';
+    if (status === '缺勤') return 'bad';
+    return 'info';
+  }
+
+  function ckBadge(text) {
+    return '<span class="ck-badge ' + ckKind(text) + '">' + esc(text) + '</span>';
+  }
+
+  function ckStatCells(list) {
+    return '<div class="ck-grid">' + list.map((c) =>
+      '<div class="ck-cell"><b>' + esc(c[1]) + '</b><span>' + esc(c[0]) + '</span></div>').join('') + '</div>';
+  }
+
+  function ckPunchHtml(d) {
+    const st = d.state || {};
+    const inCls = st.in ? ('done' + (st.inStatus === '迟到' ? ' late' : '')) : '';
+    const outCls = st.out ? ('done' + (st.outStatus === '早退' ? ' late' : '')) : '';
+    return '<div class="ck-punch">' +
+      '<button type="button" class="' + inCls + '" data-punch="上班">' +
+      (st.in ? '已上班打卡' : '上班打卡') +
+      '<small>' + (st.in ? esc(st.in) + ' · ' + esc(st.inStatus) : '08:30 前打卡为正常') + '</small></button>' +
+      '<button type="button" class="' + outCls + '" data-punch="下班">' +
+      (st.out ? '已下班打卡' : '下班打卡') +
+      '<small>' + (st.out ? esc(st.out) + ' · ' + esc(st.outStatus) : '17:30 前打卡记为早退') + '</small></button>' +
+      '</div>';
+  }
+
+  function ckRecordList(records, isStudent) {
+    if (!records.length) return '<p class="ck-empty">本月还没有' + (isStudent ? '签到' : '打卡') + '记录</p>';
+    return records.map((r) => {
+      const title = isStudent
+        ? (r.courseName || '课堂签到')
+        : (r.type || '打卡');
+      const sub = isStudent
+        ? [r.teacher, r.classroom, r.period].filter(Boolean).join(' · ')
+        : [r.type, r.source || '手机打卡'].filter(Boolean).join(' · ');
+      return '<div class="ck-row"><div class="who"><b>' + esc(title) + '</b>' +
+        '<span>' + esc(sub) + '</span></div>' +
+        '<span class="small muted">' + esc(r.date ? String(r.date).slice(5) : '') + ' ' + esc(r.time || '') + '</span>' +
+        ckBadge(r.status || '正常') + '</div>';
+    }).join('');
+  }
 
   window.Pages.checkin = {
     title: '签到',
     back: true,
     async render() {
-      const data = await Api.get('/checkin');
-      const records = (data.records || []).map((r) =>
-        '<div class="record"><span>' + esc(r.classroom) + '</span>' +
-        '<span class="t right">' + esc(r.time) + ' · ' + esc(r.type) + '</span></div>').join('');
-      const todayCount = Number(data.todayCount || 0);
+      const d = await Api.get('/checkin');
+      const isStudent = d.role === '学生';
+      const isAdmin = d.role === '管理员' || (d.staffToday && Object.keys(d.staffToday).length > 0);
+      const stats = d.stats || {};
+      const tasks = d.tasks || [];
+      const today = (d.day || '').replace(/-/g, '.');
+      let html = '';
 
-      return '' +
-        '<div class="checkin-wrap">' +
-        '  <div class="checkin-circle' + (todayCount ? ' done' : '') + '" id="checkin-circle" role="button" tabindex="0">' +
-        (todayCount ? '已签到' : '签到') + '</div>' +
-        '  <p class="checkin-time" id="clock">' + formatClock() + '</p>' +
-        '  <div class="checkin-meta">' +
-        '    <div>' +
-        '      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M8 6 4 9l2.5 3L8 11v8h8v-8l1.5 1L20 9l-4-3"/><path d="M12 3v4"/></svg>' +
-        '      <span>x号楼层教室</span>' +
-        '    </div>' +
-        '    <div>' +
-        '      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 21s7-6.2 7-11a7 7 0 1 0-14 0c0 4.8 7 11 7 11Z"/><circle cx="12" cy="10" r="2.4"/></svg>' +
-        '      <span>教学楼x号</span>' +
-        '    </div>' +
-        '  </div>' +
-        '  <div class="checkin-modes">' +
-        '    <button class="mode" type="button" data-mode="手势打卡"><span class="ring"></span>手势打卡</button>' +
-        '    <button class="mode" type="button" data-mode="拍照打卡"><span class="ring"></span>拍照打卡</button>' +
-        '  </div>' +
-        '</div>' +
-        '<div class="section"><h2>签到记录</h2><span class="small muted">今日 ' + esc(data.today || '') + ' · 共 ' + todayCount + ' 次</span></div>' +
-        '<div class="checkin-records">' + (records || '<p class="empty">今日还没有签到记录</p>') + '</div>';
+      if (isStudent) {
+        const openTasks = tasks.filter((t) => t.status === '进行中');
+        const pastTasks = tasks.filter((t) => t.status !== '进行中').slice(0, 8);
+        const taskCards = openTasks.length
+          ? openTasks.map((t) => {
+            const signed = !!t.signedByMe;
+            return '<div class="ck-task"><div class="main"><h4>' + esc(t.courseName) + ' ' +
+              ckBadge(signed ? '已签到' : '待签到') + '</h4>' +
+              '<p>' + esc(t.teacher || '') + ' · ' + esc(t.classroom || '') + ' · ' + esc(t.period || '') + '</p>' +
+              '<p class="tiny muted">签到时段 ' + esc(t.startTime) + '–' + esc(t.endTime) + ' · ' + esc(t.className) + '</p></div>' +
+              '<button class="btn" type="button" data-sign="' + esc(t.id) + '"' + (signed ? ' disabled' : '') + '>' +
+              (signed ? '已签到' : '立即签到') + '</button></div>';
+          }).join('')
+          : '<p class="ck-empty">今天任课教师还没有发起课堂签到</p>';
+
+        html += '<div class="ck-hero"><div><p class="tiny">' + esc(today) + ' · ' + esc(d.className || d.org || '') + '</p>' +
+          '<h2>上课签到</h2><p class="tiny">任课教师发起后，在本节课内完成签到</p></div>' +
+          '<div class="ck-num"><b>' + esc(stats.classSign || 0) + '</b><span>本月签到</span></div></div>';
+        html += '<div class="ck-sec"><h3>今日课程签到</h3>' + taskCards + '</div>';
+        html += '<div class="ck-sec"><h3>本月出勤</h3>' + ckStatCells([
+          ['签到次数', stats.classSign || 0],
+          ['迟到', stats.late || 0],
+          ['缺签', stats.missing || 0],
+          ['出勤天数', stats.monthDays || 0]
+        ]) + '</div>';
+        if (pastTasks.length) {
+          html += '<div class="ck-sec"><h3>近期签到任务</h3>' + pastTasks.map((t) =>
+            '<div class="ck-row"><div class="who"><b>' + esc(t.courseName) + '</b>' +
+            '<span>' + esc(t.date) + ' · ' + esc(t.period || '') + '</span></div>' +
+            ckBadge(t.signedByMe ? '已签到' : '缺勤') + '</div>').join('') + '</div>';
+        }
+        html += '<div class="ck-sec"><h3>签到记录</h3>' + ckRecordList(d.records || [], true) + '</div>';
+        return html;
+      }
+
+      // 教师 / 职工 / 管理员：上下班打卡
+      const heroCls = d.role === '教师' ? 'staff' : 'admin';
+      const heroRight = isAdmin
+        ? '<div class="ck-num"><b>' + esc((d.staffToday || {}).onDuty || 0) + '</b><span>今日在岗</span></div>'
+        : '<div class="ck-num"><b>' + esc(d.clock || '') + '</b><span>当前时间</span></div>';
+      html += '<div class="ck-hero ' + heroCls + '"><div><p class="tiny">' + esc(today) + ' · ' + esc(d.org || '') + '</p>' +
+        '<h2>' + (d.role === '教师' ? '教职工考勤' : '上下班打卡') + '</h2>' +
+        '<p class="tiny">' + esc(d.name) + ' · ' + esc(d.role) + ' · 上班 08:30 / 下班 17:30</p></div>' + heroRight + '</div>';
+      html += ckPunchHtml(d);
+
+      if (d.role === '教师') {
+        const courses = await Api.get('/courses');
+        const mine = courses.filter((c) => c.teacher === d.name);
+        const opts = mine.length
+          ? mine.map((c) => '<option value="' + esc(c.name) + '" data-class="' + esc(c.className || '') + '">' +
+            esc(c.name) + ' · ' + esc(c.className || '') + '</option>').join('')
+          : '<option value="">本学期暂无排课</option>';
+        const classOpts = (d.classes || []).map((c) => '<option value="' + esc(c) + '">' + esc(c) + '</option>').join('');
+        html += '<div class="ck-sec"><h3>发起课堂签到<span class="tiny muted">学生端即时可见</span></h3>' +
+          '<div class="ck-form">' +
+          '<div class="field"><label>课程</label><select class="input" id="ck-course">' + opts + '</select></div>' +
+          '<div class="field"><label>班级</label><select class="input" id="ck-class">' + classOpts + '</select></div>' +
+          '<div class="field"><label>教室</label><input class="input" id="ck-room" value="6#308"></div>' +
+          '<div class="field"><label>节次</label><select class="input" id="ck-period">' +
+          ['第 1-2 节', '第 3-4 节', '第 5-6 节', '第 7-8 节', '第 9-10 节'].map((p) => '<option>' + p + '</option>').join('') +
+          '</select></div>' +
+          '<div class="field"><label>签到时长</label><select class="input" id="ck-min">' +
+          [5, 10, 15, 20, 30].map((m) => '<option value="' + m + '"' + (m === 10 ? ' selected' : '') + '>' + m + ' 分钟</option>').join('') +
+          '</select></div>' +
+          '<div class="form-actions" style="padding:10px 0 0"><button class="btn" type="button" id="ck-create">发布签到</button></div>' +
+          '</div></div>';
+
+        html += '<div class="ck-sec"><h3>我发起的签到<span class="tiny muted">点击查看到课明细</span></h3>';
+        if (!tasks.length) {
+          html += '<p class="ck-empty">还没有发起过课堂签到</p>';
+        } else {
+          html += tasks.slice(0, 10).map((t) => {
+            const signedCount = t.signedCount || 0;
+            return '<a class="ck-task" href="#/checkinTask/' + esc(t.id) + '"><div class="main">' +
+              '<h4>' + esc(t.courseName) + ' ' + ckBadge(t.status) + '</h4>' +
+              '<p>' + esc(t.date) + ' ' + esc(t.startTime) + '–' + esc(t.endTime) + ' · ' + esc(t.className) + ' · ' + esc(t.period || '') + '</p>' +
+              '</div><div style="text-align:right"><b>' + signedCount + '</b><span class="tiny muted"> 人已签</span>' +
+              '<div class="tiny muted">查看明细 ›</div></div></a>';
+          }).join('');
+        }
+        html += '</div>';
+      }
+
+      if (isAdmin) {
+        html += '<div class="ck-sec"><h3>今日人员在岗</h3>' + ckStatCells([
+          ['在岗打卡', (d.staffToday || {}).onDuty || 0],
+          ['迟到', (d.staffToday || {}).late || 0],
+          ['今日缺勤', 0],
+          ['本月应出勤', stats.workdays || 0]
+        ]) + '<div class="form-actions" style="padding:10px 0 0">' +
+          '<button class="btn" type="button" id="ck-goto-att">考勤统计</button>' +
+          '<button class="btn btn-ghost" type="button" id="ck-goto-pay">薪资核算</button></div></div>';
+      }
+
+      html += '<div class="ck-sec"><h3>本月考勤</h3>' + ckStatCells([
+        ['出勤天数', stats.monthDays || 0],
+        ['应出勤', stats.workdays || 0],
+        ['迟到', stats.late || 0],
+        ['早退', stats.early || 0]
+      ]) + '</div>';
+      html += '<div class="ck-sec"><h3>打卡记录</h3>' + ckRecordList(d.records || [], false) + '</div>';
+      return html;
     },
 
     mounted() {
-      const clock = $('#clock');
-      const tick = setInterval(() => { if (clock) clock.textContent = formatClock(); }, 1000);
-      App.onLeave(() => clearInterval(tick));
-
-      const circle = $('#checkin-circle');
-      const doCheckin = async () => {
-        if (circle.classList.contains('done')) { toast('今天已经签到过了'); return; }
-        circle.classList.add('done');
-        circle.textContent = '签到中…';
-        try {
-          await Api.post('/checkin', { type: checkinMode, classroom: '6#308 大学英语1' });
-          toast('签到成功 · ' + checkinMode + ' · ' + formatClock());
-          App.refresh();
-        } catch (e) {
-          circle.classList.remove('done');
-          circle.textContent = '签到';
-          toast(e.message);
-        }
-      };
-      circle.addEventListener('click', doCheckin);
-      circle.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') doCheckin(); });
-
-      const modes = $$('.mode');
-      modes.forEach((m) => {
-        m.classList.toggle('on', m.dataset.mode === checkinMode);
-        m.addEventListener('click', () => {
-          checkinMode = m.dataset.mode;
-          modes.forEach((x) => x.classList.toggle('on', x === m));
+      $$('[data-punch]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          btn.disabled = true;
+          try {
+            const r = await Api.post('/checkin', { type: btn.dataset.punch });
+            toast(r.message || (btn.dataset.punch + '打卡成功'));
+            App.refresh();
+          } catch (e) {
+            btn.disabled = false;
+            toast(e.message);
+          }
         });
       });
+
+      $$('[data-sign]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          btn.disabled = true;
+          btn.textContent = '签到中…';
+          try {
+            await Api.post('/checkin', { taskId: btn.dataset.sign });
+            toast('签到成功');
+            App.refresh();
+          } catch (e) {
+            btn.disabled = false;
+            btn.textContent = '立即签到';
+            toast(e.message);
+          }
+        });
+      });
+
+      const course = $('#ck-course');
+      if (course) {
+        course.addEventListener('change', () => {
+          const opt = course.options[course.selectedIndex];
+          const cls = opt && opt.dataset.class;
+          const sel = $('#ck-class');
+          if (cls && sel) sel.value = cls;
+        });
+      }
+      const create = $('#ck-create');
+      if (create) {
+        create.addEventListener('click', async () => {
+          const courseName = ($('#ck-course') || {}).value || '';
+          const className = ($('#ck-class') || {}).value || '';
+          if (!courseName || !className) { toast('请选择课程与班级'); return; }
+          create.disabled = true;
+          try {
+            await Api.post('/checkinTasks', {
+              courseName: courseName,
+              className: className,
+              classroom: ($('#ck-room') || {}).value || '',
+              period: ($('#ck-period') || {}).value || '',
+              minutes: Number(($('#ck-min') || {}).value || 10)
+            });
+            toast('签到已发布，学生可开始签到');
+            App.refresh();
+          } catch (e) {
+            create.disabled = false;
+            toast(e.message);
+          }
+        });
+      }
+
+      const toAtt = $('#ck-goto-att');
+      if (toAtt) {
+        toAtt.addEventListener('click', () => {
+          sessionStorage.setItem('adminTab', 'govAttendance');
+          location.hash = '#/admin';
+        });
+      }
+      const toPay = $('#ck-goto-pay');
+      if (toPay) {
+        toPay.addEventListener('click', () => {
+          sessionStorage.setItem('adminTab', 'govPayroll');
+          location.hash = '#/admin';
+        });
+      }
+    }
+  };
+
+  /* 课堂签到明细：教师查看名册、手动标记、随机点名、结束签到 */
+  window.Pages.checkinTask = {
+    title: '签到明细',
+    back: true,
+    parent: '/checkin',
+    async render(params) {
+      let t;
+      try {
+        t = await Api.get('/checkinTasks/' + params.id);
+      } catch (e) {
+        return '<p class="empty">签到任务不存在或已删除</p>';
+      }
+      const rows = t.rows || [];
+      const teacher = t.teacherAccount === (App.state.user || {}).account;
+      return '' +
+        '<div class="ck-hero"><div><p class="tiny">' + esc(t.date) + ' · ' + esc(t.startTime) + '–' + esc(t.endTime) + '</p>' +
+        '<h2>' + esc(t.courseName) + '</h2>' +
+        '<p class="tiny">' + esc(t.className) + ' · ' + esc(t.classroom || '') + ' · ' + esc(t.period || '') + '</p></div>' +
+        '<div class="ck-num"><b>' + (t.onCount || 0) + '/' + (t.rosterCount || 0) + '</b><span>已到课</span></div></div>' +
+        '<div class="ck-total">' +
+        '<span>名册 ' + (t.rosterCount || 0) + ' 人</span>' +
+        '<span>出勤 ' + (t.onCount || 0) + '</span>' +
+        '<span>迟到 ' + (t.lateCount || 0) + '</span>' +
+        '<span>请假 ' + (t.leaveCount || 0) + '</span>' +
+        '<span>缺勤 ' + (t.absentCount || 0) + '</span>' +
+        '<span>' + ckBadge(t.status) + '</span>' +
+        '</div>' +
+        '<div class="form-actions" style="padding:0 14px 12px">' +
+        '<button class="btn" type="button" id="ct-rollcall">随机点名提问</button>' +
+        (t.status === '进行中' ? '<button class="btn btn-ghost" type="button" id="ct-close">结束签到</button>' : '') +
+        '</div>' +
+        '<div class="ck-sec"><h3>学生签到名单</h3>' +
+        (rows.length ? rows.map((r) =>
+          '<div class="ck-row"><div class="who"><b>' + esc(r.name) + '</b>' +
+          '<span>' + esc(r.account) + ' · ' + esc(r.className || '') + '</span></div>' +
+          (r.time && r.time !== '教师标记' ? '<span class="tiny muted">' + esc(r.time) + '</span>' : '') +
+          ckBadge(r.status) +
+          (teacher ? '<select data-mark="' + esc(r.account) + '">' +
+            ['出勤', '迟到', '请假', '缺勤'].map((s) => '<option' + (s === r.status ? ' selected' : '') + '>' + s + '</option>').join('') +
+            '</select>' : '') +
+          '</div>').join('') : '<p class="ck-empty">该班级名册为空，请先在人员录入中补全学生</p>') +
+        '</div>';
+    },
+
+    mounted() {
+      const id = (location.hash || '').split('/')[2];
+      const close = $('#ct-close');
+      if (close) {
+        close.addEventListener('click', async () => {
+          close.disabled = true;
+          try {
+            await Api.post('/checkinTasks/' + id + '/close', {});
+            toast('签到已结束，未签到学生记为缺勤');
+            App.refresh();
+          } catch (e) {
+            close.disabled = false;
+            toast(e.message);
+          }
+        });
+      }
+
+      $$('[data-mark]').forEach((sel) => {
+        sel.addEventListener('change', async () => {
+          try {
+            await Api.post('/checkinTasks/' + id + '/mark', {
+              studentAccount: sel.dataset.mark,
+              status: sel.value
+            });
+            toast('已标记为' + sel.value);
+            App.refresh();
+          } catch (e) {
+            toast(e.message);
+          }
+        });
+      });
+
+      const rc = $('#ct-rollcall');
+      if (rc) {
+        rc.addEventListener('click', async () => {
+          let question = '请回答本节课的核心问题';
+          const go = await modal({
+            title: '随机点名提问',
+            body: '<div class="field" style="padding:0"><label>提问内容</label>' +
+              '<input class="input" id="rc-input" value="' + esc(question) + '"></div>' +
+              '<p class="tiny muted" style="margin-top:8px">优先从未被点过且已签到的学生中随机抽取</p>',
+            actions: [{ label: '取消', value: 0, ghost: true }, { label: '开始点名', value: 1 }],
+            onMount(box) {
+              const input = box.querySelector('#rc-input');
+              input.addEventListener('input', () => { question = input.value; });
+            }
+          });
+          if (!go) return;
+          try {
+            const r = await Api.post('/checkinTasks/' + id + '/rollcall', { question: question });
+            await modal({
+              title: '点名结果',
+              body: '<p class="tiny muted" style="text-align:center">请以下同学回答问题</p>' +
+                '<h2 class="rc-name">' + esc(r.student.name) + '</h2>' +
+                '<p class="tiny muted" style="text-align:center">' + esc(r.student.account) + ' · ' + esc(r.student.className || '') + '</p>' +
+                '<div class="rc-q">' + esc(question) + '</div>',
+              actions: [{ label: '知道了', value: 1 }]
+            });
+          } catch (e) {
+            toast(e.message);
+          }
+        });
+      }
     }
   };
 
@@ -200,9 +632,11 @@
       const myName = me.name || (App.state.profile && App.state.profile.name) || '';
 
       if (role === '教师') {
-        const all = await Api.get('/courses?type=' + encodeURIComponent('必修'));
+        const all = await Api.get('/courses');
         const mine = all.filter((c) => (c.teacherAccount && c.teacherAccount === myAcc) || c.teacher === myName);
-        const rows = mine.map((c) => {
+        const required = mine.filter((c) => (c.type || '必修') !== '选修');
+        const electives = mine.filter((c) => c.type === '选修');
+        const rows = required.map((c) => {
           const p = c.progress || {};
           const pct = p.total ? Math.round((p.done / p.total) * 100) : 0;
           return '<tr>' +
@@ -216,15 +650,56 @@
             '</td>' +
             '</tr>';
         }).join('');
+        const evCards = electives.map((c) => {
+          const raw = c.students || [];
+          const seen = {};
+          const list = raw.filter((s) => {
+            const key = String(s.name || s.account || s.id || '');
+            if (seen[key]) return false;
+            seen[key] = 1;
+            return true;
+          });
+          const names = list.map((s, i) => {
+            const acc = String(s.account || '');
+            const nm = s.name || s.account || '';
+            return '<span class="ev-name"><b>' + (i + 1) + '. ' + esc(nm) + '</b>' +
+              '<i>' + esc(s.className || s.major || '') + '</i>' +
+              (acc ? '<a class="ev-chat" href="#/chat/' + encodeURIComponent(acc) + '/' + encodeURIComponent(nm) + '">私聊</a>' : '') +
+              '</span>';
+          }).join('');
+          return '<div class="ck-card" style="margin-bottom:10px"><div class="who"><b>' + esc(c.name) + '</b>' +
+            '<span>' + esc(c.className || '公共选修') + ' · ' + esc(c.schedule || '时间待定') + ' · ' + esc(c.room || '') + '</span></div>' +
+            '<span class="ck-badge ok">报名 ' + list.length + ' 人</span></div>' +
+            (list.length ? '<div class="ev-list">' + names + '</div>' : '<p class="empty">还没有学生报名</p>');
+        }).join('');
+        const sched = await Api.get('/schedule');
+        const pushes = (sched.pushes || []).slice(0, 3).map((p) =>
+          '<div class="ck-row"><div class="who"><b>' + esc(p.className) + ' 课表</b><span>' + esc((p.courseNames || []).join('、')) +
+          '</span></div><span class="tiny muted">' + esc(p.at) + '</span>' + ckBadge('已推送') + '</div>').join('');
         return '<div class="section"><h2>我安排的必修课</h2>' +
           '<span class="small muted">按班级标注上课时间与教学进度</span></div>' +
-          (mine.length
+          (required.length
             ? '<table class="lib-table"><thead><tr><th>课程</th><th>授课班级</th><th>上课时间 / 教室</th><th class="num">学生</th><th>课程进度</th></tr></thead><tbody>' + rows + '</tbody></table>'
             : '<p class="empty">本学期暂无排课</p>') +
+          '<div class="section" style="margin-top:16px"><h2>我负责的选修课</h2>' +
+          '<span class="small muted">学生报名后实时汇总报名人数与名单</span></div>' +
+          (electives.length ? evCards : '<p class="empty">本学期没有选修课</p>') +
+          '<div class="section" style="margin-top:16px"><h2>待授课表推送</h2>' +
+          '<span class="small muted">教务处按班级推送后同步到这里</span></div>' +
+          (pushes || '<p class="empty">还没有收到课表推送</p>') +
           '<div class="section" style="margin-top:16px"><a class="btn btn-sm" href="#/teaching">去教学工作台录入成绩</a></div>';
       }
 
       const data = await Api.get('/timetable');
+      const sched = await Api.get('/schedule');
+      const pushed = (sched.courses || []).map((c) =>
+        '<div class="ck-row"><div class="who"><b>' + esc(c.name) + '</b>' +
+        '<span>' + esc(c.teacher || '') + ' · ' + esc(c.schedule || '时间待定') + ' · ' + esc(c.room || '') + '</span></div>' +
+        ckBadge('已排课') + '</div>').join('');
+      const latest = sched.latest;
+      const pushHtml = '<div class="ck-sec"><h3>本班课表推送' +
+        '<span class="tiny muted">' + (latest ? '最近推送 ' + esc(latest.at) + ' · ' + esc(latest.by || '教务处') : '等待教务处推送') + '</span></h3>' +
+        (pushed || '<p class="ck-empty">教务处还没有推送本班课表</p>') + '</div>';
       const short = [
         { name: '选修', icon: 'course' },
         { name: '网课', icon: 'book' },
@@ -257,6 +732,7 @@
       });
 
       return '' +
+        pushHtml +
         '<div class="course-head">' +
         '  <p class="course-subject">' + esc(data.title) + '</p>' +
         '  <div class="course-quick">' + quick + '</div>' +
@@ -534,7 +1010,7 @@
     title: '图书',
     back: true,
     async render() {
-      const books = await Api.get('/books');
+      const books = (await Api.get('/books')).filter((b) => b.shelfStatus !== '已下架');
       const shelf = await Api.get('/bookshelf');
       const myShelf = shelf.filter((s) => s.account === (App.state.profile && App.state.profile.account));
       const borrowing = myShelf.filter((s) => s.status === '借阅中');
@@ -661,7 +1137,7 @@
           borrow.disabled = true;
           try {
             await Api.post('/books/' + params.id + '/borrow', {
-              borrower: (App.state.user && App.state.user.name) || '徐先龙',
+              borrower: (App.state.user && App.state.user.name) || '',
               account: (App.state.profile && App.state.profile.account) || ''
             });
             toast('借阅成功，已加入我的书架，30 天内归还');
@@ -777,16 +1253,38 @@
     back: true,
     async render() {
       const myId = (App.state.profile && App.state.profile.account) || (App.state.user && App.state.user.account) || '';
-      const list = await Api.get('/scores?account=' + encodeURIComponent(myId));
+      const [list, gpa] = await Promise.all([
+        Api.get('/scores?account=' + encodeURIComponent(myId), false),
+        Api.get('/gpa?account=' + encodeURIComponent(myId), false)
+      ]);
+      const detail = (gpa && gpa.detail) || {};
+      const rules = (gpa && gpa.rules) || {};
       if (!list.length) {
         return '<p class="empty">暂无成绩记录，成绩由教师端录入后在此显示，不可修改</p>';
       }
-      const rows = list.map((s) =>
-        '<tr><td>' + esc(s.name) + '<br><span class="tiny muted">' + esc(s.teacher || '') + '</span></td>' +
-        '<td class="num">' + (s.usual || 0) + '</td><td class="num">' + (s.final || 0) + '</td>' +
-        '<td class="num"><b>' + (s.total || 0) + '</b></td></tr>').join('');
-      return '<div class="section"><h2>学期成绩</h2><span class="small muted">总评 = 平时 40% + 期末 60%，只读不可修改</span></div>' +
-        '<table class="lib-table"><thead><tr><th>课程</th><th class="num">平时</th><th class="num">期末</th><th class="num">总评</th></tr></thead><tbody>' +
+      const byCourse = {};
+      (detail.courses || []).forEach((c) => { byCourse[c.course] = c; });
+      const rows = list.map((s) => {
+        const c = byCourse[s.name] || {};
+        const graded = c.graded !== false && c.total != null;
+        const cell = (v) => (graded ? v : '—');
+        return '<tr><td>' + esc(s.name) + '<br><span class="tiny muted">' + esc(s.teacher || '') + '</span></td>' +
+          '<td class="num">' + cell(s.usual || 0) + '</td><td class="num">' + cell(s.final || 0) + '</td>' +
+          '<td class="num"><b>' + cell(s.total || 0) + '</b></td>' +
+          '<td class="num">' + (c.credit == null ? '—' : c.credit) + '</td>' +
+          '<td class="num">' + (c.point == null ? '—' : Number(c.point).toFixed(1)) + '</td></tr>';
+      }).join('');
+      return '<div class="section"><h2>学期成绩</h2><span class="small muted">总评 = 平时 ' +
+        Math.round(Number(rules.usualWeight || 0.4) * 100) + '% + 期末 ' + Math.round(Number(rules.finalWeight || 0.6) * 100) +
+        '%，绩点按管理员设定的规则自动换算，只读不可修改</span></div>' +
+        '<div style="padding:0 12px">' + '<div class="ck-grid">' +
+        '<div class="ck-cell"><b>' + Number(detail.gpa || 0).toFixed(2) + '</b><span>平均绩点</span></div>' +
+        '<div class="ck-cell"><b>' + Number(detail.earnedCredits || 0) + '</b><span>已获学分</span></div>' +
+        '<div class="ck-cell"><b>' + Number(detail.credits || 0) + '</b><span>修读学分</span></div>' +
+        '<div class="ck-cell"><b>' + (detail.passCount || 0) + '/' + ((detail.passCount || 0) + (detail.failCount || 0)) + '</b><span>通过门数</span></div>' +
+        '</div></div>' +
+        '<table class="lib-table"><thead><tr><th>课程</th><th class="num">平时</th><th class="num">期末</th>' +
+        '<th class="num">总评</th><th class="num">学分</th><th class="num">绩点</th></tr></thead><tbody>' +
         rows + '</tbody></table>';
     }
   };

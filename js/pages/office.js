@@ -22,12 +22,10 @@
       '<p><b>申请类型</b><span>' + esc(a.type) + '</span></p>' +
       '<p><b>申请人</b><span>' + esc(a.applicant) + '（' + esc(a.applicantRole || '') + '）</span></p>' +
       '<p><b>提交时间</b><span>' + esc(a.time) + '</span></p>' +
-      '<p><b>当前状态</b><span>' + esc(a.status) + '</span></p>' +
       '<p><b>事由说明</b><span>' + esc(a.detail) + '</span></p>' +
       (a.extra ? '<p><b>补充信息</b><span>' + esc(a.extra) + '</span></p>' : '') +
-      (a.reply ? '<p><b>审批意见</b><span>' + esc(a.reply) + '</span></p>' : '') +
-      (a.approver ? '<p><b>审批人</b><span>' + esc(a.approver) + (a.approveTime ? ' · ' + esc(a.approveTime) : '') + '</span></p>' : '') +
-      '</div>';
+      '</div>' +
+      '<div class="flow-title">审批进度</div>' + approvalFlowHtml(a);
   }
 
   async function askReply(title, placeholder) {
@@ -195,45 +193,32 @@
     }
   };
 
-  /* ------------------------------------------------------------------ 跑腿订单管理（学生 / 教师可用） */
-  let boardTab = '待接单';
+  /* ------------------------------------------------------------------ 跑腿下单大厅（学生 / 教师可用） */
 
   window.Pages.errandBoard = {
-    title: '跑腿订单管理',
+    title: '山河跑腿 · 下单大厅',
     back: true,
     parent: '/errand',
     async render() {
       const list = await Api.get('/errands');
-      const tabs = ['待接单', '配送中', '已送达'];
-      const counts = {};
-      tabs.forEach((t) => { counts[t] = list.filter((e) => (e.status || '待接单') === t).length; });
-      const shown = list.filter((e) => (e.status || '待接单') === boardTab);
-
-      const chips = tabs.map((t) =>
-        '<button type="button" class="adm-tab' + (t === boardTab ? ' on' : '') + '" data-btab="' + esc(t) + '">' +
-        esc(t) + '<i>' + counts[t] + '</i></button>').join('');
+      const role = (App.state.user && App.state.user.role) || '学生';
+      const myAcc = myAccount();
+      // 大厅只展示「待接单」，接取后的订单移入「我的订单 · 待配送」，不再出现在大厅
+      const shown = list.filter((e) => (e.status || '待接单') === '待接单');
+      const myDelivering = list.filter((e) => (e.status || '') === '配送中' && e.riderAccount && e.riderAccount === myAcc);
 
       const cards = shown.map((e) => {
-        const mine = e.rider && e.rider === myName();
-        const role = (App.state.user && App.state.user.role) || '学生';
-        const myAcc = myAccount();
         const self = myAcc && myAcc === e.publisherAccount;
-        const canTake = (role === '学生' || role === '教师') && boardTab === '待接单' && !self;
-        const ops = boardTab === '待接单'
-          ? (canTake ? '<button class="btn btn-sm" type="button" data-take="' + esc(e.id) + '">接单</button>'
-            : '<span class="tiny muted">' + (self ? '自己发布的订单不可接取' : '仅学生、教师可接单') + '</span>')
-          : boardTab === '配送中'
-            ? '<button class="btn btn-sm" type="button" data-done="' + esc(e.id) + '">确认送达</button>'
-            : '';
+        const canTake = (role === '学生' || role === '教师') && !self;
+        const ops = canTake
+          ? '<button class="btn btn-sm" type="button" data-take="' + esc(e.id) + '">接单</button>'
+          : '<span class="tiny muted">' + (self ? '自己发布的订单不可接取' : '仅学生、教师可接单') + '</span>';
         return '<article class="order-card">' +
           '  <div class="oc-top"><h3>' + esc(e.title) + '</h3><span class="price">¥ ' + esc(e.price) + '</span></div>' +
           '  <p class="small">' + esc(e.desc) + '</p>' +
           '  <div class="oc-kv">' +
           '    <p><b>发布人</b><span>' + esc(e.publisher || '同学') + '</span></p>' +
           '    <p><b>发布时间</b><span>' + esc(e.time || '—') + '</span></p>' +
-          '    <p><b>接单人</b><span>' + esc(e.rider || '—') + (mine ? '（我）' : '') + '</span></p>' +
-          (e.acceptTime ? '<p><b>接单时间</b><span>' + esc(e.acceptTime) + '</span></p>' : '') +
-          (e.deliverTime ? '<p><b>送达时间</b><span>' + esc(e.deliverTime) + '</span></p>' : '') +
           '  </div>' +
           '  <div class="oc-ops">' + ops +
           '<button class="btn btn-sm btn-ghost" type="button" data-odetail="' + esc(e.id) + '">订单详情</button>' +
@@ -243,13 +228,17 @@
 
       return '' +
         '<div class="adm-head">' +
-        '  <div><h1>山河跑腿 · 订单管理</h1>' +
-        '  <p class="small muted">学生与教师账号均可打开此页面，接单后订单进入「配送中」，送达后归档</p></div>' +
+        '  <div><h1>山河跑腿 · 下单大厅</h1>' +
+        '  <p class="small muted">大厅只显示还没人接的订单；接单后订单会移入「我的订单 · 待配送」，由接单人在那里确认送达</p></div>' +
         '  <div style="display:flex;gap:8px"><button class="btn btn-sm" type="button" id="errand-export">导出台账 Excel</button>' +
         '  <a class="btn btn-sm btn-ghost" href="#/errand">去发布任务</a></div>' +
         '</div>' +
-        '<div class="adm-tabs" id="board-tabs">' + chips + '</div>' +
-        '<div class="order-list">' + (cards || '<p class="empty">该状态下暂无订单</p>') + '</div>';
+        (myDelivering.length
+          ? '<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;background:#F2F9FA;border:1px solid #DCEDF0;border-radius:10px;padding:10px 12px;margin:0 0 12px">' +
+            '<span class="small">你有 ' + myDelivering.length + ' 单正在配送中，送达请在「我的订单 · 待配送」确认</span>' +
+            '<a class="btn btn-sm btn-ghost" href="#/myOrders">去待配送</a></div>'
+          : '') +
+        '<div class="order-list">' + (cards || '<p class="empty">大厅暂时没有待接单的跑腿任务</p>') + '</div>';
     },
 
     mounted() {
@@ -259,10 +248,6 @@
         await App.exportLedger('跑腿');
         errandExport.disabled = false;
       });
-      $$('#board-tabs .adm-tab').forEach((btn) => btn.addEventListener('click', () => {
-        boardTab = btn.dataset.btab;
-        App.refresh();
-      }));
 
       $$('[data-take]').forEach((btn) => btn.addEventListener('click', async () => {
         btn.disabled = true;
@@ -272,19 +257,7 @@
             account: myAccount(),
             role: (App.state.user && App.state.user.role) || '学生'
           });
-          toast('接单成功，请按时送达');
-          App.refresh();
-        } catch (e) {
-          toast(e.message);
-          btn.disabled = false;
-        }
-      }));
-
-      $$('[data-done]').forEach((btn) => btn.addEventListener('click', async () => {
-        btn.disabled = true;
-        try {
-          await Api.post('/errands/' + btn.dataset.done + '/deliver', {});
-          toast('订单已送达，酬金已自动结算到校园卡余额');
+          toast('接单成功，订单已移入「我的订单 · 待配送」');
           App.refresh();
         } catch (e) {
           toast(e.message);
@@ -334,22 +307,27 @@
           '<p><a class="btn btn-sm" href="#/home">返回首页</a></p></div>';
       }
 
-      // 学生视角：提交请假等事务申请，查看审批进度
+// 学生视角：提交申请，并看到审批走到哪一步
       if (role === '学生') {
         const all = await Api.get('/approvals');
         const acc = myAccount();
-        const mine = all.filter((a) => (acc && a.applicantAccount === acc) || String(a.applicant || '').indexOf(myName()) >= 0);
-        const mineCards = mine.map((a) => {
-          const cls = a.status === '待审批' ? 'wait' : (a.status === '已驳回' ? 'reject' : 'pass');
-          return '<article class="approval">' +
-            '  <div class="top"><h3>' + esc(a.title) + '</h3><span class="status ' + cls + '">' + esc(a.status) + '</span></div>' +
-            '  <p>' + esc(a.detail) + '</p>' +
-            '  <div class="foot"><span>' + esc(a.type) + '</span><span>' + esc(a.time) + '</span></div>' +
-            (a.reply ? '<p class="adm-reply">审批意见：' + esc(a.reply) + '（' + esc(a.approver || '') + '）</p>' : '') +
-            '</article>';
-        }).join('');
+        const mine = all.filter((a) => (acc && a.applicantAccount === acc) ||
+          (!a.applicantAccount && String(a.applicant || '').indexOf(myName()) >= 0));
+        const mineCards = mine
+          .sort((x, y) => String(y.time).localeCompare(String(x.time)))
+          .map((a) => {
+            const cls = a.done ? (a.status === '已驳回' ? 'reject' : 'pass') : 'wait';
+            const badge = a.done ? (a.status === '已驳回' ? '已驳回' : '审批通过')
+              : (a.stage === '管理处审批' ? '待管理处终审' : '待教师审批');
+            return '<article class="approval">' +
+              '  <div class="top"><h3>' + esc(a.title) + '</h3><span class="status ' + cls + '">' + esc(badge) + '</span></div>' +
+              '  <p>' + esc(a.detail) + '</p>' +
+              '  <div class="foot"><span>' + esc(a.type) + '</span><span>' + esc(a.time) + '</span></div>' +
+              approvalFlowHtml(a) +
+              '</article>';
+          }).join('');
         return '' +
-          '<div class="role-tip">学生事务：提交请假、出入校园等申请，审批结果会在此同步显示</div>' +
+          '<div class="role-tip">学生事务：提交后先由教师一阶段审批，再由管理处终审，两级都通过才算通过</div>' +
           '<form class="edit-form" id="leave-form" autocomplete="off">' +
           '  <div class="field"><label>申请类型</label><select class="input" id="leave-type">' +
           AFFAIR_TYPES.map((t) => '<option>' + esc(t) + '</option>').join('') + '</select></div>' +
@@ -358,49 +336,59 @@
           '  <div class="field"><label>结束时间</label><input class="input" id="leave-end" placeholder="如 2026.12.12 18:00"></div></div>' +
           '  <div class="form-actions"><button class="btn" type="submit">提交申请</button></div>' +
           '</form>' +
-          '<div class="section"><h2>我的申请</h2><span class="small muted">共 ' + mine.length + ' 条</span></div>' +
+          '<div class="section"><h2>我的申请</h2><span class="small muted">共 ' + mine.length + ' 条，可据此查看审批进度</span></div>' +
           (mineCards || '<p class="empty">还没有提交过事务申请</p>');
       }
 
-      const all = (await Api.get('/approvals')).filter((a) => AFFAIR_TYPES.indexOf(a.type) >= 0);
-      const wait = all.filter((a) => !a.done);
-      const done = all.filter((a) => a.done);
+      // 审批视角：教师只看一阶段，管理处只看二阶段
+      const myStage = role === '管理员' ? '管理处审批' : '教师审批';
+      const all = await Api.get('/approvals');
+      const wait = all.filter((a) => !a.done && a.stage === myStage);
+      const done = all.filter((a) => (a.history || []).some((h) => h.action !== '提交' && h.actor === myName()));
+      const types = AFFAIR_TYPES.slice();
+      wait.concat(done).forEach((a) => { if (a.type && types.indexOf(a.type) < 0) types.push(a.type); });
       const countOf = (t) => wait.filter((a) => a.type === t).length;
 
       const scope = affairFilter === '全部' ? wait : wait.filter((a) => a.type === affairFilter);
-      const chips = ['全部'].concat(AFFAIR_TYPES).map((t) =>
+      const chips = ['全部'].concat(types).map((t) =>
         '<button type="button" class="adm-tab' + (t === affairFilter ? ' on' : '') + '" data-atab="' + esc(t) + '">' +
         esc(t) + '<i>' + (t === '全部' ? wait.length : countOf(t)) + '</i></button>').join('');
 
       const card = (a) => {
-        const cls = a.status === '待审批' ? 'wait' : (a.status === '已驳回' ? 'reject' : 'pass');
+        const cls = a.done ? (a.status === '已驳回' ? 'reject' : 'pass') : 'wait';
+        const badge = a.done ? a.status : (a.stage === '管理处审批' ? '待终审' : '待教师审批');
+        const mine2 = !a.done && a.stage === myStage;
+        const passLabel = a.stage === '教师审批' ? '通过并转管理处' : '终审通过';
         return '<article class="approval">' +
-          '  <div class="top"><h3>' + esc(a.title) + '</h3><span class="status ' + cls + '">' + esc(a.status) + '</span></div>' +
+          '  <div class="top"><h3>' + esc(a.title) + '</h3><span class="status ' + cls + '">' + esc(badge) + '</span></div>' +
           '  <p>' + esc(a.detail) + '</p>' +
           (a.extra ? '<p class="adm-reply">' + esc(a.extra) + '</p>' : '') +
           '  <div class="foot"><span>' + esc(a.type) + '</span><span>' + esc(a.applicant) + '</span><span class="right">' + esc(a.time) + '</span></div>' +
-          (a.reply ? '<p class="adm-reply">审批意见：' + esc(a.reply) + (a.approver ? '（' + esc(a.approver) + '）' : '') + '</p>' : '') +
+          approvalFlowHtml(a) +
           '  <div class="ap-ops">' +
           '    <button class="btn btn-sm btn-ghost" type="button" data-adetail="' + esc(a.id) + '">详情</button>' +
-          (a.done ? '' :
-            '<button class="btn btn-sm" type="button" data-apass="' + esc(a.id) + '">通过</button>' +
-            '<button class="btn btn-sm btn-danger" type="button" data-areject="' + esc(a.id) + '">驳回</button>') +
+          (mine2
+            ? '<button class="btn btn-sm" type="button" data-apass="' + esc(a.id) + '">' + esc(passLabel) + '</button>' +
+              '<button class="btn btn-sm btn-danger" type="button" data-areject="' + esc(a.id) + '">驳回</button>'
+            : '') +
           '  </div>' +
           '</article>';
       };
 
       return '' +
-        '<div class="role-tip">教师工作台 · 处理学生请假、出入校园与宿舍调整，<b>审批结果会同步到管理后台的审批处理</b></div>' +
+        '<div class="role-tip">' + (role === '管理员'
+          ? '管理处二阶段终审 · 教师一阶段的审批意见与时间会显示在进度里'
+          : '教师一阶段审批 · 通过后自动转管理处终审，两级通过才对学生显示「审批通过」') + '</div>' +
         '<div class="affair-kpi">' +
+        '  <div class="affair-cell"><b>' + wait.length + '</b><span>待我处理</span></div>' +
         '  <div class="affair-cell"><b>' + countOf('请假') + '</b><span>待批请假</span></div>' +
         '  <div class="affair-cell"><b>' + countOf('出入校园') + '</b><span>待批出入校</span></div>' +
-        '  <div class="affair-cell"><b>' + countOf('宿舍调整') + '</b><span>待批调宿</span></div>' +
-        '  <div class="affair-cell"><b>' + done.length + '</b><span>已处理</span></div>' +
+        '  <div class="affair-cell"><b>' + done.length + '</b><span>我已处理</span></div>' +
         '</div>' +
         '<div class="adm-tabs" id="affair-tabs">' + chips + '</div>' +
-        '<div class="section"><h2>待我处理</h2><span class="small muted">共 ' + scope.length + ' 条</span></div>' +
-        (scope.map(card).join('') || '<p class="empty">这个分类下没有待处理的申请</p>') +
-        '<div class="section"><h2>已处理</h2><span class="small muted">共 ' + done.length + ' 条</span></div>' +
+        '<div class="section"><h2>待我处理</h2><span class="small muted">当前阶段：' + esc(myStage) + '，共 ' + scope.length + ' 条</span></div>' +
+        (scope.map(card).join('') || '<p class="empty">当前阶段没有待你处理的申请</p>') +
+        '<div class="section"><h2>我已处理</h2><span class="small muted">共 ' + done.length + ' 条</span></div>' +
         (done.slice(0, 6).map(card).join('') || '<p class="empty">暂无处理记录</p>');
     },
 
@@ -444,13 +432,16 @@
       }));
 
       $$('[data-apass]').forEach((btn) => btn.addEventListener('click', async () => {
+        const role = (App.state.user && App.state.user.role) || '';
         btn.disabled = true;
         try {
-          await Api.post('/approvals/' + btn.dataset.apass + '/approve', {
+          const r = await Api.post('/approvals/' + btn.dataset.apass + '/approve', {
             approver: myName(),
-            reply: '同意，已同步至管理后台备案。'
+            role: role,
+            reply: role === '管理员' ? '同意，终审通过。' : '同意，已转管理处终审。'
           });
-          toast('已通过，结果已同步到管理后台');
+          const passed = r && r.stage === '已通过';
+          toast(passed ? '终审通过，学生端已显示「审批通过」' : '已通过，已转管理处终审');
           App.refresh();
         } catch (e) {
           toast(e.message);
@@ -459,13 +450,14 @@
       }));
 
       $$('[data-areject]').forEach((btn) => btn.addEventListener('click', async () => {
+        const role = (App.state.user && App.state.user.role) || '';
         const reply = await askReply('驳回申请', '请填写驳回原因，学生与管理员都会看到');
         if (reply === null) return;
         if (!reply) { toast('驳回需要填写原因'); return; }
         btn.disabled = true;
         try {
-          await Api.post('/approvals/' + btn.dataset.areject + '/reject', { approver: myName(), reply: reply });
-          toast('已驳回，结果已同步到管理后台');
+          await Api.post('/approvals/' + btn.dataset.areject + '/reject', { approver: myName(), role: role, reply: reply });
+          toast('已驳回，学生端状态同步更新');
           App.refresh();
         } catch (e) {
           toast(e.message);
@@ -475,7 +467,7 @@
     }
   };
 
-  /* ------------------------------------------------------------------ 我的订单（我发布 / 我接取） */
+  /* ------------------------------------------------------------------ 我的订单（我发布的 / 我接取的待配送 / 已送达） */
   let orderTab = '我发布的';
 
   window.Pages.myOrders = {
@@ -485,17 +477,22 @@
       const all = await Api.get('/errands');
       const acc = myAccount();
       const mine = all.filter((e) => (e.publisherAccount === acc) || (e.riderAccount === acc));
-      const tabs = ['我发布的', '我接取的'];
-      const list = mine.filter((e) => orderTab === '我发布的'
-        ? e.publisherAccount === acc
-        : e.riderAccount === acc);
+      const tabs = ['我发布的', '待配送', '已送达'];
+      const matchTab = (e, t) => {
+        if (t === '我发布的') return e.publisherAccount === acc;
+        const st = e.status || '待接单';
+        if (t === '待配送') return e.riderAccount === acc && st === '配送中';
+        return e.riderAccount === acc && st === '已送达';
+      };
+      const list = mine.filter((e) => matchTab(e, orderTab));
 
       const chips = tabs.map((t) =>
         '<button type="button" class="adm-tab' + (t === orderTab ? ' on' : '') + '" data-otab="' + esc(t) + '">' +
-        esc(t) + '<i>' + mine.filter((e) => t === '我发布的' ? e.publisherAccount === acc : e.riderAccount === acc).length + '</i></button>').join('');
+        esc(t) + '<i>' + mine.filter((e) => matchTab(e, t)).length + '</i></button>').join('');
 
       const cards = list.map((e) => {
         const isPublisher = e.publisherAccount === acc;
+        const isRider = e.riderAccount === acc;
         const status = e.status || '待接单';
         const ops = [];
         if (isPublisher) {
@@ -508,6 +505,10 @@
             ops.push('<button class="btn btn-sm btn-ghost" type="button" data-edit="' + esc(e.id) + '">修改信息</button>');
           }
         }
+        // 接单人本人才能确认送达，且只能在「我的订单 · 待配送」操作
+        if (isRider && status === '配送中') {
+          ops.push('<button class="btn btn-sm" type="button" data-done="' + esc(e.id) + '">确认送达</button>');
+        }
         const statusCell = status === '已取消'
           ? '<b style="color:#8A97A0">已取消</b>'
           : esc(status);
@@ -517,7 +518,9 @@
           '  <div class="oc-kv">' +
           '    <p><b>状态</b><span>' + statusCell + '</span></p>' +
           '    <p><b>发布人</b><span>' + esc(e.publisher || '同学') + '</span></p>' +
-          '    <p><b>接单人</b><span>' + esc(e.rider || '—') + '</span></p>' +
+          '    <p><b>接单人</b><span>' + esc(e.rider || '—') + (isRider ? '（我）' : '') + '</span></p>' +
+          (e.acceptTime ? '    <p><b>接单时间</b><span>' + esc(e.acceptTime) + '</span></p>' : '') +
+          (e.deliverTime ? '    <p><b>送达时间</b><span>' + esc(e.deliverTime) + '</span></p>' : '') +
           (e.cancelTime ? '    <p><b>取消时间</b><span>' + esc(e.cancelTime) + '</span></p>' : '') +
           '  </div>' +
           '  <div class="oc-ops">' + (ops.length ? ops.join('') : '<span class="tiny muted">该订单已结束，无需操作</span>') +
@@ -527,14 +530,28 @@
 
       return '' +
         '<div class="adm-head"><div><h1>我的订单</h1>' +
-        '<p class="small muted">可催配送、取消订单或修改订单信息</p></div></div>' +
+        '<p class="small muted">接取的订单在这里的「待配送」确认送达，酬金自动结算到校园卡；发布的订单可催配送、取消或修改信息</p></div></div>' +
         '<div class="adm-tabs" id="order-tabs">' + chips + '</div>' +
-        '<div class="order-list">' + (cards || '<p class="empty">该分类下暂无订单</p>') + '</div>';
+        '<div class="order-list">' + (cards || '<p class="empty">' + (orderTab === '待配送' ? '暂无待配送订单，去「山河跑腿 · 下单大厅」接单吧' : '该分类下暂无订单') + '</p>') + '</div>';
     },
 
     mounted() {
       $$('#order-tabs .adm-tab').forEach((b) => b.addEventListener('click', () => {
         orderTab = b.dataset.otab; App.refresh();
+      }));
+
+      $$('[data-done]').forEach((b) => b.addEventListener('click', async () => {
+        const ok = await dialog({ title: '确认送达', message: '确认这单已经送到发布人手上？确认后酬金结算到你的校园卡。', confirm: '已送达' });
+        if (!ok) return;
+        b.disabled = true;
+        try {
+          await Api.post('/errands/' + b.dataset.done + '/deliver', {});
+          toast('订单已送达，酬金已结算到校园卡余额');
+          App.refresh();
+        } catch (e) {
+          toast(e.message);
+          b.disabled = false;
+        }
       }));
 
       $$('[data-urge]').forEach((b) => b.addEventListener('click', () => {
@@ -590,7 +607,30 @@
     title: '财务处',
     back: true,
     async render() {
-      const data = await Api.get('/finance');
+      const [data, payReqs] = await Promise.all([
+        Api.get('/finance', false),
+        Api.get('/payroll/requests', false)
+      ]);
+      const pendingReqs = (payReqs || []).filter((r) => r.status === '待审批');
+      const payrollCards = (payReqs || []).map((r) => {
+        const items = r.items || [];
+        const top = items.slice(0, 6).map((p) =>
+          '<p class="pr-line"><b>' + esc(p.name) + '</b><span>' + esc(p.role || '') + ' · ' + esc(p.dept || '') + '</span>' +
+          '<em>¥ ' + Number(p.net || 0).toFixed(2) + '</em></p>').join('');
+        return '<article class="approval">' +
+          '<div class="top"><h3>' + esc(r.month) + ' 工资明细 · ' + esc(r.count) + ' 人</h3>' +
+          '<span class="status ' + (r.status === '已发放' ? 'pass' : r.status === '已驳回' ? 'reject' : 'wait') + '">' + esc(r.status) + '</span></div>' +
+          '<p>合计实发 <b>¥ ' + Number(r.total || 0).toFixed(2) + '</b>　推送人 ' + esc(r.pushedBy || '管理处') + ' · ' + esc(r.pushedAt || '') + '</p>' +
+          '<div class="pr-list">' + (top || '<p class="tiny muted">无明细</p>') +
+          (items.length > 6 ? '<p class="tiny muted">另有 ' + (items.length - 6) + ' 人，批准后一并发放</p>' : '') + '</div>' +
+          (r.status === '待审批'
+            ? '<div class="ap-ops">' +
+              '<button class="btn btn-sm" type="button" data-pw-pass="' + esc(r.id) + '">批准并发放</button>' +
+              '<button class="btn btn-sm btn-danger" type="button" data-pw-rej="' + esc(r.id) + '">驳回</button></div>'
+            : '<p class="tiny muted">处理：' + esc(r.handledBy || '—') + ' · ' + esc(r.handledAt || '—') + '</p>') +
+          '</article>';
+      }).join('');
+
       const salaryRows = (data.salaries || []).map((s) =>
         '<article class="approval">' +
         '  <div class="top"><h3>' + esc(s.name) + ' · ' + esc(s.month) + '</h3>' +
@@ -615,18 +655,60 @@
           : (w.reply ? '<p class="adm-reply">意见：' + esc(w.reply) + '（' + esc(w.approver || '') + '）</p>' : '')) +
         '</article>').join('');
 
+      const receiptRows = (data.receipts || []).map((r) =>
+        '<tr><td class="nw">' + esc(r.name) + '<br><span class="tiny muted">' + esc(r.account) + ' · ' + esc(r.role || '') + '</span></td>' +
+        '<td>' + esc(r.className || '—') + '</td>' +
+        '<td>' + esc(r.item) + '<br><span class="tiny muted">' + esc(r.type) + ' · ' + esc(r.year) + '</span></td>' +
+        '<td class="num">¥ ' + Number(r.amount || 0).toFixed(2) + '</td>' +
+        '<td class="nw">' + esc(r.channel || '') + '<br><span class="tiny muted">' + esc(r.orderNo || '') + '</span></td>' +
+        '<td class="nw">' + esc(r.paidAt || '') + (r.paidBy && r.paidBy !== r.account ? '<br><span class="tiny muted">代收 ' + esc(r.paidBy) + '</span>' : '') + '</td></tr>').join('');
+
+      const refundRows = (data.refunds || []).map((r) =>
+        '<tr><td class="nw">' + esc(r.name) + '<br><span class="tiny muted">' + esc(r.account) + '</span></td>' +
+        '<td>' + esc(r.item) + '<br><span class="tiny muted">' + esc(r.year) + '</span></td>' +
+        '<td class="num">− ¥ ' + Number(r.amount || 0).toFixed(2) + '</td>' +
+        '<td class="nw">' + esc(r.refundAt || '') + '</td>' +
+        '<td>' + esc(r.refundBy || '') + '<br><span class="tiny muted">' + esc(r.refundReason || '') + '</span></td></tr>').join('');
+
+      const feeYearRows = (data.feeYears || []).map((y) =>
+        '<tr><td class="nw">' + esc(y.year) + '</td><td class="num">¥ ' + Number(y.total || 0).toFixed(2) + '</td>' +
+        '<td class="num">¥ ' + Number(y.paid || 0).toFixed(2) + '</td>' +
+        '<td class="num">¥ ' + Number(y.unpaid || 0).toFixed(2) + '</td>' +
+        '<td class="num">' + esc(y.unpaidCount || 0) + '</td></tr>').join('');
+
       return '' +
         '<div class="adm-head"><div><h1>财务处后台</h1>' +
-        '<p class="small muted">工资发放至 NFC 校园卡 · 缴费总览 · 余额提现审批</p></div>' +
+        '<p class="small muted">学校总余额 · 缴费收入流水 · 工资批次审批发放 · 余额提现审批</p></div>' +
         '<button class="btn btn-sm" type="button" id="fin-export">导出台账 Excel</button></div>' +
         '<div class="affair-kpi">' +
-        '  <div class="affair-cell"><b>' + data.salaryPending + '</b><span>待发工资</span></div>' +
-        '  <div class="affair-cell"><b>' + Number(data.salaryTotal).toFixed(0) + '</b><span>工资总额</span></div>' +
+        '  <div class="affair-cell"><b>¥ ' + Number(data.balance || 0).toFixed(2) + '</b><span>学校总余额（全部学年累计）</span></div>' +
+        '  <div class="affair-cell"><b>¥ ' + Number(data.feeIncome || 0).toFixed(0) + '</b><span>已收缴费</span></div>' +
+        '  <div class="affair-cell"><b>¥ ' + Number(data.feeUnpaid || 0).toFixed(0) + '</b><span>待收缴费</span></div>' +
+        '  <div class="affair-cell"><b>' + (data.feePaidCount || 0) + '/' + ((data.feePaidCount || 0) + (data.feeUnpaidCount || 0)) + '</b><span>已缴笔数</span></div>' +
+        '  <div class="affair-cell"><b>¥ ' + Number(data.feeRefund || 0).toFixed(0) + '</b><span>已退费（' + (data.feeRefundCount || 0) + ' 笔）</span></div>' +
+        '  <div class="affair-cell"><b>' + data.salaryPending + '</b><span>待发工资单</span></div>' +
+        '  <div class="affair-cell"><b>' + pendingReqs.length + '</b><span>待审工资批次</span></div>' +
         '  <div class="affair-cell"><b>' + data.withdrawPending + '</b><span>待批提现</span></div>' +
-        '  <div class="affair-cell"><b>' + data.feePending + '</b><span>待缴费用</span></div>' +
         '</div>' +
-        '<div class="section"><h2>工资发放（NFC 校园卡）</h2><span class="small muted">本月应发 ' + Number(data.salaryTotal).toFixed(2) + ' 元</span></div>' +
-        (salaryRows || '<p class="empty">暂无工资记录</p>') +
+        '<p class="tiny muted" style="margin:-4px 0 12px">余额口径：期初 ¥ ' + Number(data.opening || 0).toFixed(0) + ' + 已收缴费 ¥ ' + Number(data.feeIncome || 0).toFixed(0) +
+        '（退费 ¥ ' + Number(data.feeRefund || 0).toFixed(0) + ' 已从已收中剔除）' +
+        ' − 已发工资及提现 ¥ ' + Number((Number(data.paidSalary || 0) + Number(data.paidWithdraw || 0))).toFixed(0) + '。</p>' +
+        (feeYearRows
+          ? '<div class="section"><h2>分学年缴费汇总</h2><span class="small muted">与后台缴费面板、学生缴费页同一口径</span></div>' +
+            '<div class="tbl-wrap"><table class="lib-table"><thead><tr><th>学年</th><th class="num">应缴</th><th class="num">已收</th><th class="num">待收</th><th class="num">未缴笔数</th></tr></thead><tbody>' +
+            feeYearRows + '</tbody></table></div>'
+          : '') +
+        '<div class="section"><h2>缴费收入流水（最近 ' + (data.receipts || []).length + ' 笔）</h2><span class="small muted">缴费成功后实时进入财务处，含代收人与订单号，可按班级与项目核对</span></div>' +
+        '<div class="tbl-wrap"><table class="lib-table" style="min-width:820px"><thead><tr><th>缴费人</th><th>班级</th><th>项目</th><th class="num">金额</th><th>渠道 / 订单号</th><th>时间</th></tr></thead><tbody>' +
+        (receiptRows || '<tr><td colspan="6">还没有缴费记录</td></tr>') + '</tbody></table></div>' +
+        (refundRows
+          ? '<div class="section"><h2>退费记录（' + (data.refundCount || 0) + ' 笔）</h2><span class="small muted">退费已冲减学校余额，记录保留可追溯</span></div>' +
+            '<div class="tbl-wrap"><table class="lib-table"><thead><tr><th>缴费人</th><th>项目</th><th class="num">冲减金额</th><th>退费时间</th><th>经办 / 原因</th></tr></thead><tbody>' +
+            refundRows + '</tbody></table></div>'
+          : '') +
+        '<div class="section"><h2>工资发放审批（管理处推送）</h2><span class="small muted">' +
+        pendingReqs.length + ' 批待审批 · 批准后计入学校支出并自动标记工资单已发放</span></div>' +
+        (payrollCards || '<p class="empty">管理处还没有推送工资明细</p>') +
         '<div class="section"><h2>NFC 余额提现审批</h2><span class="small muted">审批余额去向：银行卡 / 第三方支付</span></div>' +
         (withdrawRows || '<p class="empty">暂无提现申请</p>');
     },
@@ -650,6 +732,23 @@
         try {
           await Api.post('/withdrawals/' + b.dataset.wapp + '/approve', { approver: myName() });
           toast('已批准转出');
+          App.refresh();
+        } catch (e) { toast(e.message); }
+      }));
+      $$('[data-pw-pass]').forEach((b) => b.addEventListener('click', async () => {
+        b.disabled = true;
+        try {
+          await Api.post('/payroll/approve/' + b.dataset.pwPass, { operator: myName() });
+          toast('工资已批准发放，支出已计入学校账户');
+          App.refresh();
+        } catch (e) { toast(e.message); b.disabled = false; }
+      }));
+      $$('[data-pw-rej]').forEach((b) => b.addEventListener('click', async () => {
+        const reply = await askReply('驳回工资发放', '请填写驳回原因');
+        if (reply === null) return;
+        try {
+          await Api.post('/payroll/reject/' + b.dataset.pwRej, { operator: myName(), reply });
+          toast('已驳回该批工资');
           App.refresh();
         } catch (e) { toast(e.message); }
       }));

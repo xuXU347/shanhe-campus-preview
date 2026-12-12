@@ -12,8 +12,77 @@
     '15K以上': [15000, 99999]
   };
 
-  const filter = { city: '全部', salary: '全部', industry: '全部' };
+  const filter = { city: '全部', salary: '全部', industry: '全部', scale: '全部' };
+  const SORTS = ['推荐', '最新发布', '薪资最高'];
   let keyword = '';
+  let sortBy = '推荐';
+  let onlyFav = false;
+
+  /* 与企业 HR 的沟通：写入私信系统，企业端可在后台「企业沟通」里看到并回复 */
+  async function openJobChat(job) {
+    const peer = 'job:' + job.id;
+    const thread = await Api.get('/chats/thread?peer=' + encodeURIComponent(peer), false);
+    const msgs = (thread.messages || []).map((m) => {
+      const mine = m.from === ((App.state.user || {}).account || '');
+      return '<div class="qq-b ' + (mine ? 'me' : 'them') + '">' +
+        '<div class="qq-b-main">' +
+        (mine ? '' : '<div class="qq-b-who">' + esc(m.fromName || '') + '</div>') +
+        '<div class="qq-bubble">' + esc(m.text) + '</div>' +
+        '<div class="qq-b-time">' + esc(m.at || '') + '</div></div></div>';
+    }).join('');
+    const view = await modal({
+      title: (job.company || '企业') + ' · ' + (job.hrTitle || job.hr || 'HR'),
+      body: '<p class="small muted" style="margin:0 0 8px">应聘岗位：' + esc(job.title) + ' · ' + esc(job.salary) + ' · ' +
+        esc(job.city) + (job.district ? esc(job.district) : '') + '</p>' +
+        '<div class="qq-chat-list" id="job-chat-list" style="max-height:260px">' +
+        (msgs || '<p class="empty">还没有沟通记录，发第一条消息给 HR</p>') + '</div>' +
+        '<div class="chat-quick">' +
+        ['你好，我想了解这个岗位', '请问接受应届生吗？', '可以安排面试吗？']
+          .map((q) => '<button type="button" class="chip" data-say="' + esc(q) + '">' + esc(q) + '</button>').join('') +
+        '</div>' +
+        '<div class="inline" style="margin-top:10px"><input class="input" id="job-chat-input" placeholder="输入消息，回车发送…">' +
+        '<button class="btn btn-sm" type="button" id="job-chat-send">发送</button></div>' +
+        '<p class="tiny muted" style="margin-top:8px">消息会进入企业端后台「招聘 → 企业沟通」，HR 回复后这里也能看到。</p>',
+      actions: [{ label: '关闭', value: null, ghost: true }],
+      onMount(box) {
+        const inputEl = $('#job-chat-input', box);
+        const push = async (text) => {
+          if (!text) return;
+          try {
+            await Api.post('/chats/send', { to: peer, text: text, jobId: job.id });
+            const listEl = $('#job-chat-list', box);
+            const div = document.createElement('div');
+            div.className = 'qq-b me';
+            div.innerHTML = '<div class="qq-b-main"><div class="qq-bubble">' + esc(text) + '</div></div>';
+            if (listEl) {
+              const empty = listEl.querySelector('.empty');
+              if (empty) empty.remove();
+              listEl.appendChild(div);
+              listEl.scrollTop = listEl.scrollHeight;
+            }
+            toast('消息已发送，可在「我的私信」继续沟通');
+          } catch (e) {
+            toast(e.message);
+          }
+        };
+        $('#job-chat-send', box).addEventListener('click', () => {
+          const v = inputEl.value.trim();
+          inputEl.value = '';
+          push(v);
+        });
+        inputEl.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            const v = inputEl.value.trim();
+            inputEl.value = '';
+            push(v);
+          }
+        });
+        $$('[data-say]', box).forEach((b) => b.addEventListener('click', () => push(b.dataset.say)));
+      }
+    });
+    return view;
+  }
 
   function salaryHit(job) {
     if (filter.salary === '全部') return true;
@@ -22,6 +91,24 @@
     const min = Number(job.salaryMin || 0);
     const max = Number(job.salaryMax || min);
     return max >= r[0] && min <= r[1];
+  }
+
+  // 匹配度：按简历技能与岗位描述 / 标签的重合度 + 城市一致度折算，仅用于排序参考
+  function matchScore(job, resume) {
+    const text = (String(job.title || '') + ' ' + String(job.desc || '') + ' ' +
+      (job.tags || []).join(' ') + ' ' + String(job.requirements || '')).toLowerCase();
+    const skills = String((resume && resume.skills) || '').toLowerCase().split(/[、,，;；\s\/]+/).filter((s) => s.length > 1);
+    let hit = 0;
+    skills.forEach((s) => { if (text.indexOf(s) >= 0) hit++; });
+    let score = 62 + Math.min(26, hit * 8);
+    const rc = String((resume && resume.city) || '');
+    const jc = String(job.city || '');
+    if (rc && jc && (jc.indexOf(rc) >= 0 || rc.indexOf(jc) >= 0)) score += 8;
+    return Math.min(98, score);
+  }
+
+  function timeValue(t) {
+    return String(t || '').replace(/[^0-9]/g, '');
   }
 
   function optionModal(title, options, current) {
@@ -49,60 +136,89 @@
     title: '招聘',
     back: true,
     async render() {
-      const [jobs, apps] = await Promise.all([Api.get('/jobs'), Api.get('/applications')]);
+      const [jobs, apps, favs, resume] = await Promise.all([
+        Api.get('/jobs'), Api.get('/applications'), Api.get('/jobFavorites'), Api.get('/resume')
+      ]);
+      const favIds = favs.map((f) => f.id);
       const industries = ['全部'].concat(jobs.map((j) => j.industry).filter((v, i, a) => v && a.indexOf(v) === i));
       const cities = ['全部'].concat(jobs.map((j) => j.city).filter((v, i, a) => v && a.indexOf(v) === i));
+      const scales = ['全部'].concat(jobs.map((j) => j.scale).filter((v, i, a) => v && a.indexOf(v) === i));
 
       const matched = jobs.filter((j) => {
         if (filter.city !== '全部' && j.city !== filter.city) return false;
         if (filter.industry !== '全部' && j.industry !== filter.industry) return false;
+        if (filter.scale !== '全部' && j.scale !== filter.scale) return false;
+        if (onlyFav && favIds.indexOf(j.id) < 0) return false;
         if (!salaryHit(j)) return false;
         const kw = keyword.trim();
-        if (kw && (j.company + j.title + j.desc + j.city).indexOf(kw) < 0) return false;
+        if (kw && (j.company + j.title + j.desc + j.city + (j.tags || []).join('')).indexOf(kw) < 0) return false;
         return true;
       });
+      matched.forEach((j) => { j.__match = matchScore(j, resume); });
+      if (sortBy === '最新发布') {
+        matched.sort((a, b) => timeValue(b.createdAt).localeCompare(timeValue(a.createdAt)));
+      } else if (sortBy === '薪资最高') {
+        matched.sort((a, b) => Number(b.salaryMax || 0) - Number(a.salaryMax || 0));
+      } else {
+        matched.sort((a, b) => b.__match - a.__match);
+      }
 
       const entries = [
         { name: '我的申请', icon: 'job', path: '#/applications', note: apps.length + ' 条' },
         { name: '我的简历', icon: 'profile', path: '#/resume', note: '可编辑' },
-        { name: '线下招聘', icon: 'activity', path: 'javascript:;', note: '12·18 体育馆' },
-        { name: '企业沟通', icon: 'help', path: 'javascript:;', note: '在线答疑' }
-      ].map((e) => '<a href="' + e.path + '" data-entry="' + esc(e.name) + '">' + icon(e.icon) +
+        { name: '我的收藏', icon: 'book', path: 'javascript:;', note: favIds.length + ' 个', act: 'fav' },
+        { name: '企业沟通', icon: 'help', path: '#/chat', note: '沟通记录' }
+      ].map((e) => '<a href="' + e.path + '" data-entry="' + esc(e.name) + '"' +
+        (e.act ? ' data-act="' + esc(e.act) + '"' : '') + '>' + icon(e.icon) +
         '<span>' + esc(e.name) + '</span><span class="tiny muted">' + esc(e.note) + '</span></a>').join('');
 
-      const list = matched.map((j) =>
-        '<article class="job-item">' +
-        '  <span class="job-logo" style="background:' + esc(j.color) + '">' + esc(j.short) + '</span>' +
-        '  <div class="job-main">' +
-        '    <h3><a href="#/job/' + esc(j.id) + '">' + esc(j.title) + '</a>' +
-        '      <span class="salary">' + esc(j.salary) + '</span></h3>' +
-        '    <p class="job-sub">' + esc(j.company) + ' · ' + esc(j.city) + esc(j.district ? ' ' + j.district : '') +
-        (j.scale ? ' · ' + esc(j.scale) : '') + '</p>' +
-        '    <p class="job-sub clamp2">' + esc(j.desc) + '</p>' +
-        '    <div class="job-tags">' + (j.tags || []).map((t) => '<span>' + esc(t) + '</span>').join('') + '</div>' +
-        '    <div class="job-ops">' +
-        '      <button class="btn btn-sm" type="button" data-chat="' + esc(j.id) + '">立即沟通</button>' +
-        '      <a class="btn btn-sm btn-ghost" href="#/job/' + esc(j.id) + '">企业详情</a>' +
-        '    </div>' +
-        '  </div>' +
-        '</article>').join('');
+      const list = matched.map((j) => {
+        const fav = favIds.indexOf(j.id) >= 0;
+        const applied = apps.some((a) => a.jobId === j.id);
+        return '<article class="job-item">' +
+          '  <span class="job-logo" style="background:' + esc(j.color) + '">' + esc(j.short) + '</span>' +
+          '  <div class="job-main">' +
+          '    <h3><a href="#/job/' + esc(j.id) + '">' + esc(j.title) + '</a>' +
+          '      <span class="salary">' + esc(j.salary) + '</span>' +
+          '      <button class="job-fav' + (fav ? ' on' : '') + '" type="button" data-fav="' + esc(j.id) + '" aria-label="收藏">' +
+          (fav ? '★' : '☆') + '</button></h3>' +
+          '    <p class="job-sub"><a href="#/jobCompany/' + encodeURIComponent(j.company) + '">' + esc(j.company) + '</a> · ' +
+          esc(j.city) + esc(j.district ? ' ' + j.district : '') + (j.scale ? ' · ' + esc(j.scale) : '') +
+          (j.industry ? ' · ' + esc(j.industry) : '') + '</p>' +
+          '    <p class="job-sub clamp2">' + esc(j.desc || '岗位职责与任职要求详见职位详情') + '</p>' +
+          '    <div class="job-tags">' + (j.tags || []).slice(0, 4).map((t) => '<span>' + esc(t) + '</span>').join('') +
+          '      <span class="job-match">匹配 ' + j.__match + '%</span>' +
+          (applied ? '      <span class="job-applied">已投递</span>' : '') + '</div>' +
+          '    <div class="job-ops">' +
+          '      <button class="btn btn-sm" type="button" data-chat="' + esc(j.id) + '">立即沟通</button>' +
+          '      <a class="btn btn-sm btn-ghost" href="#/job/' + esc(j.id) + '">查看职位</a>' +
+          '    </div>' +
+          '  </div>' +
+          '</article>';
+      }).join('');
 
       const filterBar = [
         { key: 'city', label: '地区', options: cities },
         { key: 'salary', label: '薪资', options: ['全部'].concat(SALARY_CHIPS) },
-        { key: 'industry', label: '行业', options: industries }
+        { key: 'industry', label: '行业', options: industries },
+        { key: 'scale', label: '规模', options: scales }
       ].map((f) => '<button type="button" class="chip' + (filter[f.key] !== '全部' ? ' on' : '') +
         '" data-filter="' + f.key + '">' + esc(filter[f.key] === '全部' ? f.label : filter[f.key]) + ' ▾</button>').join('');
 
+      const sortBar = SORTS.map((s) =>
+        '<button type="button" class="chip' + (sortBy === s ? ' on' : '') + '" data-sort="' + esc(s) + '">' + esc(s) + '</button>').join('');
+
       return '' +
         '<div class="search-bar">' +
-        '  <input class="search-input" id="job-kw" placeholder="搜索公司、职位、城市" value="' + esc(keyword) + '">' +
+        '  <input class="search-input" id="job-kw" placeholder="搜索公司、职位、标签" value="' + esc(keyword) + '">' +
         '  <button class="search-btn" type="button" id="job-kw-btn">搜索</button>' +
         '</div>' +
         '<section class="job-hero"><img src="assets/banners/banner-9.jpg" alt="校园招聘"></section>' +
         '<div class="job-entries">' + entries + '</div>' +
         '<div class="filters" id="job-filters">' + filterBar + '</div>' +
-        '<p class="tiny muted" style="padding:0 14px 6px">共 ' + matched.length + ' 个在招职位，全部岗位均可在详情页投递简历</p>' +
+        '<div class="filters job-sorts" id="job-sorts">' + sortBar +
+        (onlyFav ? '<button type="button" class="chip on" data-favonly="1">只看收藏 ×</button>' : '') + '</div>' +
+        '<p class="tiny muted" style="padding:0 14px 6px">共 ' + matched.length + ' 个在招职位 · 按' + esc(sortBy) + '排序 · 匹配度依简历技能计算</p>' +
         '<div class="job-list">' + (list || '<p class="empty">没有符合筛选条件的职位</p>') + '</div>';
     },
 
@@ -112,22 +228,57 @@
       $('#job-kw-btn').addEventListener('click', doSearch);
       input.addEventListener('keydown', (e) => { if (e.key === 'Enter') doSearch(); });
 
-      $$('[data-entry]').forEach((a) => a.addEventListener('click', () => {
-        if (a.getAttribute('href') === 'javascript:;') toast(a.dataset.entry + '：线下招聘会 12 月 18 日在体育馆举行（演示）');
+      $$('[data-entry]').forEach((a) => a.addEventListener('click', (e) => {
+        if (a.dataset.act === 'fav') {
+          e.preventDefault();
+          onlyFav = !onlyFav;
+          App.refresh();
+        } else if (a.getAttribute('href') === 'javascript:;') {
+          toast(a.dataset.entry + '：线下招聘会 12 月 18 日在体育馆举行（演示）');
+        }
+      }));
+
+      $$('[data-sort]').forEach((chip) => chip.addEventListener('click', () => {
+        sortBy = chip.dataset.sort;
+        App.refresh();
+      }));
+
+      const favOnly = $('[data-favonly]');
+      if (favOnly) {
+        favOnly.addEventListener('click', () => { onlyFav = false; App.refresh(); });
+      }
+
+      $$('[data-fav]').forEach((btn) => btn.addEventListener('click', async (e) => {
+        e.preventDefault();
+        btn.disabled = true;
+        try {
+          const r = await Api.post('/jobFavorites', { jobId: btn.dataset.fav });
+          toast(r.favorited ? '已收藏该职位' : '已取消收藏');
+          App.refresh();
+        } catch (err) {
+          btn.disabled = false;
+          toast(err.message);
+        }
       }));
 
       $$('#job-filters .chip').forEach((chip) => chip.addEventListener('click', async () => {
         const key = chip.dataset.filter;
         const jobs = await Api.get('/jobs');
         let options;
+        let label;
         if (key === 'salary') {
           options = ['全部'].concat(SALARY_CHIPS);
+          label = '选择薪资范围';
         } else if (key === 'city') {
           options = ['全部'].concat(jobs.map((j) => j.city).filter((v, i, a) => a.indexOf(v) === i));
+          label = '选择地区';
+        } else if (key === 'scale') {
+          options = ['全部'].concat(jobs.map((j) => j.scale).filter((v, i, a) => a.indexOf(v) === i));
+          label = '选择公司规模';
         } else {
           options = ['全部'].concat(jobs.map((j) => j.industry).filter((v, i, a) => a.indexOf(v) === i));
+          label = '选择行业';
         }
-        const label = key === 'city' ? '选择地区' : key === 'salary' ? '选择薪资范围' : '选择行业';
         const picked = await optionModal(label, options, filter[key]);
         if (picked) {
           filter[key] = picked;
@@ -139,44 +290,39 @@
         const jobs = await Api.get('/jobs');
         const job = jobs.filter((j) => j.id === btn.dataset.chat)[0];
         if (!job) return;
-        modal({
-          title: '与 ' + job.hr + ' 沟通',
-          body: '<p class="small muted">' + esc(job.company) + ' · ' + esc(job.hrTitle || 'HR') + ' · ' + esc(job.hrPhone || '') + '</p>' +
-            '<div class="chat-box" id="chat-box">' +
-            '  <p class="chat-tip">' + esc(job.hr) + '：你好，对这个岗位感兴趣可以先发简历，工作地点在' + esc(job.city) + '。</p>' +
-            '</div>' +
-            '<div class="chat-quick">' +
-            ['你好，我想了解这个岗位', '请问接受应届生吗？', '薪资范围可以再谈谈吗？']
-              .map((q) => '<button type="button" class="chip" data-say="' + esc(q) + '">' + esc(q) + '</button>').join('') +
-            '</div>' +
-            '<div class="inline" style="margin-top:10px"><input class="input" id="chat-input" placeholder="输入消息…"></div>' +
-            '<p class="tiny muted" style="margin-top:8px">演示环境：消息仅本地展示，不会真正发送给企业。</p>',
-          actions: [
-            { label: '关闭', value: null, ghost: true },
-            { label: '发送', value: 'send' }
-          ],
-          onMount(box) {
-            const boxEl = $('#chat-box', box);
-            const say = (text) => {
-              const p = document.createElement('p');
-              p.className = 'chat-me';
-              p.textContent = '我：' + text;
-              boxEl.appendChild(p);
-              boxEl.scrollTop = boxEl.scrollHeight;
-            };
-            $$('[data-say]', box).forEach((b) => b.addEventListener('click', () => say(b.dataset.say)));
-            const inputEl = $('#chat-input', box);
-            inputEl.addEventListener('keydown', (e) => {
-              if (e.key === 'Enter' && inputEl.value.trim()) {
-                say(inputEl.value.trim());
-                inputEl.value = '';
-              }
-            });
-          }
-        }).then((v) => {
-          if (v === 'send') toast('消息已发送，HR 通常 1 个工作日内回复');
-        });
+        openJobChat(job);
       }));
+    }
+  };
+
+  /* ------------------------------------------------------------------ 企业主页 */
+  window.Pages.jobCompany = {
+    title: '企业主页',
+    back: true,
+    parent: '/job',
+    async render(params) {
+      const name = decodeURIComponent(params.name || '');
+      const jobs = await Api.get('/jobs');
+      const mine = jobs.filter((j) => j.company === name);
+      if (!mine.length) return '<p class="empty">该企业暂无在招职位</p>';
+      const head = mine[0];
+      const rows = mine.map((j) =>
+        '<a class="job-mini" href="#/job/' + esc(j.id) + '"><b>' + esc(j.title) + '</b>' +
+        '<span>' + esc(j.salary) + '</span></a>').join('');
+      return '' +
+        '<div class="jd-head" style="padding:16px 14px 6px">' +
+        '  <span class="job-logo" style="background:' + esc(head.color) + '">' + esc(head.short) + '</span>' +
+        '  <div><h1>' + esc(name) + '</h1>' +
+        '    <p class="small muted">' + esc(head.industry || '综合') + ' · ' + esc(head.scale || '规模未公开') + ' · ' + esc(head.city) + '</p>' +
+        '  </div></div>' +
+        '<section class="panel"><h2>企业简介</h2><p class="jd-text">' + esc(head.intro || '企业暂未填写简介，可在职位详情页查看岗位信息。') + '</p>' +
+        '<div class="jd-rows" style="margin-top:10px">' +
+        '<div><b>在招职位</b><span>' + mine.length + ' 个</span></div>' +
+        '<div><b>工作城市</b><span>' + esc(head.city) + esc(head.district ? ' ' + head.district : '') + '</span></div>' +
+        '<div><b>招聘联系人</b><span>' + esc(head.hr || '—') + '</span></div>' +
+        '<div><b>联系电话</b><span>' + esc(head.hrPhone || '—') + '</span></div>' +
+        '</div></section>' +
+        '<section class="panel"><h2>在招职位</h2><div class="job-list">' + rows + '</div></section>';
     }
   };
 
@@ -211,7 +357,9 @@
         '  <div class="jd-actions">' +
         '    <button class="btn" type="button" id="jd-apply">投递简历</button>' +
         '    <button class="btn btn-ghost" type="button" id="jd-chat">立即沟通</button>' +
+        '    <button class="btn btn-ghost" type="button" id="jd-fav">☆ 收藏</button>' +
         '  </div>' +
+        '  <p class="tiny muted" style="padding:0 2px 6px"><a href="#/jobCompany/' + encodeURIComponent(job.company) + '">查看 ' + esc(job.company) + ' 企业主页 ›</a></p>' +
         '  <section class="panel">' +
         '    <h2>职位描述</h2>' +
         '    <p class="jd-text">' + esc(job.desc) + '</p>' +
@@ -242,6 +390,30 @@
     },
 
     mounted() {
+      const jdFav = $('#jd-fav');
+      if (jdFav) {
+        const jobId = (location.hash || '').split('/')[2];
+        Api.get('/jobFavorites').then((list) => {
+          if (list.some((f) => f.id === jobId)) {
+            jdFav.textContent = '★ 已收藏';
+            jdFav.classList.add('on');
+          }
+        }).catch(() => {});
+        jdFav.addEventListener('click', async () => {
+          jdFav.disabled = true;
+          try {
+            const r = await Api.post('/jobFavorites', { jobId: jobId });
+            jdFav.textContent = r.favorited ? '★ 已收藏' : '☆ 收藏';
+            jdFav.classList.toggle('on', !!r.favorited);
+            toast(r.favorited ? '已收藏该职位' : '已取消收藏');
+          } catch (e) {
+            toast(e.message);
+          } finally {
+            jdFav.disabled = false;
+          }
+        });
+      }
+
       $('#jd-apply').addEventListener('click', async () => {
         const id = (location.hash || '').split('/')[2];
         const btn = $('#jd-apply');
@@ -273,8 +445,12 @@
       });
 
       $('#jd-chat').addEventListener('click', () => {
-        App.go('#/job');
-        toast('回到职位列表可与企业在线沟通');
+        const id = currentJobId();
+        const jobs = Api.get('/jobs');
+        jobs.then((list) => {
+          const job = list.filter((j) => j.id === id)[0];
+          if (job) openJobChat(job);
+        });
       });
     }
   };
@@ -297,9 +473,16 @@
           : (a.status === '待面试结果'
             ? '<button class="btn btn-sm btn-ghost" type="button" data-result="' + esc(a.id) + '">查看面试结果</button>'
             : '');
+        const stage = a.status === '待面试' ? 2
+          : (a.status === '待面试结果' ? 3 : (a.status === '已录用' || a.status === '未通过' ? 4 : 1));
+        const flow = ['已投递', '简历通过', '面试', '结果'].map((label, i) => {
+          const state = i + 1 < stage ? 'done' : (i + 1 === stage ? 'on' : 'wait');
+          return '<li class="' + state + '"><span class="dot"></span>' + esc(label) + '</li>';
+        }).join('');
         return '<article class="app-card">' +
           '  <div class="ac-top"><h3>' + esc(a.company) + '</h3><span class="ac-status ' + cls + '">' + esc(a.status) + '</span></div>' +
           '  <p class="small">' + esc(a.title) + ' · ' + esc(a.salary) + ' · ' + esc(a.city) + '</p>' +
+          '  <ol class="app-flow">' + flow + '</ol>' +
           '  <div class="ac-kv">' +
           '    <p><b>投递时间</b><span>' + esc(a.applyTime) + '</span></p>' +
           '    <p><b>面试时间</b><span>' + esc(iv.time || '待安排') + '</span></p>' +
