@@ -59,6 +59,7 @@
     + '#pv-bar a{text-decoration:none;color:#4a6572;padding:5px 9px;border-radius:999px;transition:.18s;white-space:nowrap}'
     + '#pv-bar a:hover{background:#eaf6fb;color:#1C8FC4}'
     + '#pv-bar a.on{background:#1C8FC4;color:#fff}'
+    // 手机端：整体抬到底部导航（tabbar）上方，并收窄字号，避免遮挡「首页/通知/我的」等按钮
     + '@media (max-width:640px){'
     + '#pv-bar{left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom,0px) + 74px);gap:2px;padding:3px 6px;font-size:11px;box-shadow:0 4px 14px rgba(15,60,90,.16);cursor:pointer}'
     + '#pv-bar b{display:none}'
@@ -68,6 +69,7 @@
     + '}';
   document.head.appendChild(css);
 
+  // 图片增强：延迟解码 + 失败自动重试一次（GitHub Pages 偶尔掐断连接导致白图）
   function enhanceImg(el) {
     if (!el || el.tagName !== 'IMG') return;
     if (!el.getAttribute('decoding')) el.setAttribute('decoding', 'async');
@@ -108,6 +110,7 @@
     }
     bar.innerHTML = html;
     document.body.appendChild(bar);
+    // 手机端默认收成一个小胶囊（只显示当前角色），点一下再展开，避免压住页面内容
     if (window.matchMedia && window.matchMedia('(max-width: 640px)').matches) {
       bar.className = 'pv-min';
       bar.addEventListener('click', function (e) {
