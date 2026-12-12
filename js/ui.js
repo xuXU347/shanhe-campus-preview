@@ -142,4 +142,62 @@
       timer = setTimeout(() => fn.apply(null, args), wait || 200);
     };
   };
+
+  /* 审批进度：学生提交 → 教师审批 → 管理处终审 → 审批通过 */
+  const FLOW_STEPS = [
+    { key: '提交申请', label: '学生提交', who: '申请人' },
+    { key: '教师审批', label: '教师审批', who: '一阶段' },
+    { key: '管理处审批', label: '管理处终审', who: '二阶段' },
+    { key: '已通过', label: '审批通过', who: '完成' }
+  ];
+
+  /* 返回 { stage, steps:[{label, who, state}], log:[...] } */
+  window.approvalProgress = function (a) {
+    const data = a || {};
+    const history = Array.isArray(data.history) ? data.history : [];
+    let stage = data.stage || '';
+    if (!stage) {
+      stage = data.done ? (data.status === '已驳回' ? '已驳回' : '已通过') : '教师审批';
+    }
+    let rejectAt = -1;
+    if (stage === '已驳回') {
+      const last = history.filter((h) => h.action === '驳回').pop();
+      const idx = last ? FLOW_STEPS.findIndex((s) => s.key === last.stage) : 1;
+      rejectAt = idx < 0 ? 1 : idx;
+    }
+    const cur = FLOW_STEPS.findIndex((s) => s.key === stage);
+    const steps = FLOW_STEPS.map((s, i) => {
+      let state = 'wait';
+      if (rejectAt >= 0) {
+        if (i < rejectAt) state = 'done';
+        else if (i === rejectAt) state = 'reject';
+      } else if (cur < 0) {
+        state = 'done';
+      } else if (i < cur) {
+        state = 'done';
+      } else if (i === cur) {
+        state = stage === '已通过' ? 'done' : 'on';
+      }
+      return { label: s.label, who: s.who, state: state };
+    });
+    return { stage: stage, steps: steps, log: history };
+  };
+
+  window.approvalFlowHtml = function (a) {
+    const p = window.approvalProgress(a);
+    const steps = p.steps.map((s) =>
+      '<li class="flow-step ' + s.state + '">' +
+      '<span class="flow-dot"></span>' +
+      '<span class="flow-label">' + esc(s.label) + '</span>' +
+      '<span class="flow-who">' + esc(s.state === 'reject' ? '已驳回' : s.who) + '</span>' +
+      '</li>').join('');
+    const log = p.log.length
+      ? '<div class="flow-log">' + p.log.map((h) =>
+        '<p><b>' + esc(h.stage || '') + '</b><span>' + esc(h.actor || '') +
+        (h.role ? '（' + esc(h.role) + '）' : '') + ' · ' + esc(h.action || '') +
+        (h.time ? ' · ' + esc(h.time) : '') + '</span>' +
+        (h.reply ? '<em>' + esc(h.reply) + '</em>' : '') + '</p>').join('') + '</div>'
+      : '';
+    return '<ol class="flow">' + steps + '</ol>' + log;
+  };
 })();

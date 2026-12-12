@@ -19,6 +19,9 @@
     mine: { page: 'mine', tab: 'mine' },
     fee: { page: 'fee' },
     checkin: { page: 'checkin' },
+    checkinTask: { page: 'checkinTask' },
+    evaluation: { page: 'evaluation' },
+    evaluate: { page: 'evaluate' },
     course: { page: 'course', roles: ['学生', '教师'] },
     calendar: { page: 'calendar' },
     nfc: { page: 'nfc' },
@@ -26,6 +29,7 @@
     bookDetail: { page: 'bookDetail', perm: 'library' },
     job: { page: 'job' },
     jobDetail: { page: 'jobDetail' },
+    jobCompany: { page: 'jobCompany' },
     resume: { page: 'resume' },
     resumeEdit: { page: 'resumeEdit' },
     applications: { page: 'applications' },
@@ -355,12 +359,18 @@
     } else if (name === 'job' && parts[1]) {
       params.id = parts[1];
       name = 'jobDetail';
+    } else if (name === 'jobCompany' && parts[1]) {
+      params.name = parts[1];
     } else if (name === 'clubs' && parts[1]) {
       params.id = parts[1];
       name = 'clubDetail';
     } else if (name === 'chat' && parts[1]) {
       params.withId = parts[1];
       params.withUser = decodeURIComponent(parts[2] || '');
+    } else if (name === 'checkinTask' && parts[1]) {
+      params.id = parts[1];
+    } else if (name === 'evaluate' && parts[1]) {
+      params.id = parts[1];
     }
     if (!ROUTES[name]) name = 'home';
     return { name: name, params: params };
@@ -560,6 +570,11 @@
 
         // 方便预览：带上 ?autologin=1 可跳过登录页直接进入应用
         const preview = new URLSearchParams(location.search);
+        // ?autologin=1&account=xxx&switch=1 强制按指定账号重新登录，避免沿用上一个账号的会话
+        if (preview.has('switch') && preview.get('account')) {
+          sessionStorage.removeItem('sh_user');
+          state.user = null;
+        }
         if (!state.user && preview.has('autologin')) {
           let imported = null;
           if (preview.get('account')) {

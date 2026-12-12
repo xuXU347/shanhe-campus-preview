@@ -3,10 +3,26 @@ window.Api = (function () {
   const cache = new Map();
   let offlineNotified = false;
 
+  // 当前登录账号：所有请求都带上它，后端据此区分各自的校园卡、审批单等数据
+  function currentAccount() {
+    try {
+      const u = JSON.parse(sessionStorage.getItem('sh_user') || '{}');
+      return (u && u.account) || '';
+    } catch (e) {
+      return '';
+    }
+  }
+
+  function withAccount(path) {
+    const acc = currentAccount();
+    if (!acc) return path;
+    return path + (path.indexOf('?') >= 0 ? '&' : '?') + 'account=' + encodeURIComponent(acc);
+  }
+
   async function request(path, options) {
     let res;
     try {
-      res = await fetch('/api' + path, Object.assign({ headers: { 'Content-Type': 'application/json' } }, options));
+      res = await fetch('/api' + withAccount(path), Object.assign({ headers: { 'Content-Type': 'application/json' } }, options));
     } catch (e) {
       if (!offlineNotified) {
         offlineNotified = true;
@@ -27,11 +43,16 @@ window.Api = (function () {
     return payload.data;
   }
 
+  function cacheKey(path) {
+    return currentAccount() + '|' + path;
+  }
+
   return {
     async get(path, useCache = true) {
-      if (useCache && cache.has(path)) return cache.get(path);
+      const key = cacheKey(path);
+      if (useCache && cache.has(key)) return cache.get(key);
       const data = await request(path, { method: 'GET' });
-      if (useCache) cache.set(path, data);
+      if (useCache) cache.set(key, data);
       return data;
     },
     async post(path, body) {
