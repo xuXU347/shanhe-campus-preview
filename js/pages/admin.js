@@ -20,6 +20,8 @@
     { key: 'govPayroll', label: '薪资核算', perm: '*', special: 'govPayroll' },
     { key: 'govEval', label: '师生评价', perm: '*', special: 'govEval' },
     { key: 'govGpa', label: '绩点学分', perm: '*', special: 'govGpa' },
+    { key: 'govOnline', label: '网课管理', perm: '*', special: 'govOnline' },
+    { key: 'govCert', label: '考证管理', perm: '*', special: 'govCert' },
     { key: 'govChat', label: '私聊记录', perm: '*', special: 'govChat' }
   ];
 
@@ -57,7 +59,7 @@
     return s.slice(0, 4) + '**********' + s.slice(-4);
   }
 
-  const WIDE_TABS = ['library', 'govAttendance', 'govPayroll', 'govEval', 'govGpa', 'govFee', 'govPeople', 'govChat', 'govCourse', 'govJob'];
+  const WIDE_TABS = ['library', 'govAttendance', 'govPayroll', 'govEval', 'govGpa', 'govFee', 'govPeople', 'govChat', 'govCourse', 'govJob', 'govOnline', 'govCert'];
   function wideTab(key) { return WIDE_TABS.indexOf(key) >= 0; }
 
   function feeUrl() {
@@ -642,6 +644,88 @@
         '<th class="num">平均绩点</th><th class="num">已获/修读学分</th><th class="num">通过门数</th><th class="num">不及格</th><th>学籍</th>' +
         '</tr></thead><tbody>' + (rows || '<tr><td colspan="8">暂无学生数据</td></tr>') + '</tbody></table></div></div>';
     }
+    if (special === 'govOnline') {
+      const list = ((g.onlineCourses && g.onlineCourses.list) || []);
+      const learners = list.reduce((n, c) => n + Number(c.learners || 0), 0);
+      const finished = list.reduce((n, c) => n + Number(c.finishedCount || 0), 0);
+      const rows = list.map((c) => {
+        const total = c.chapterTotal || (c.chapters || []).length;
+        return '<tr><td class="nw"><b>' + esc(c.name) + '</b><br><span class="tiny muted">' + esc(c.platform || '') +
+          ' · ' + esc(c.college || '') + '</span></td>' +
+          '<td class="nw">' + esc(c.teacher || '—') + '</td>' +
+          '<td class="num">' + total + ' 讲<br><span class="tiny muted">' + esc(c.hours || 0) + ' 学时 · ' + Number(c.credits || 0) + ' 学分</span></td>' +
+          '<td class="num">' + (c.learners || 0) + '</td>' +
+          '<td class="num">' + (c.finishedCount || 0) + '</td>' +
+          '<td class="num">' + (c.avgProgress || 0) + '%</td>' +
+          '<td class="nw"><button class="btn btn-sm btn-ghost" type="button" data-go-learners="' + esc(c.id) + '">学习名单</button> ' +
+          '<button class="btn btn-sm btn-ghost" type="button" data-go-del="' + esc(c.id) + '">删除</button></td></tr>';
+      }).join('');
+      return '<div class="lib-card"><h3>发布网课</h3>' +
+        '<div class="gov-form">' +
+        '<div class="field"><label>课程名称</label><input class="input" id="go-name" placeholder="例如：Python 数据分析入门"></div>' +
+        '<div class="field"><label>开课平台</label><input class="input" id="go-platform" value="智慧职教"></div>' +
+        '<div class="field"><label>授课教师</label><input class="input" id="go-teacher" placeholder="选填，默认教务处"></div>' +
+        '<div class="field"><label>开课学院</label><input class="input" id="go-college" value="计算机二级学院"></div>' +
+        '<div class="field"><label>学时</label><input class="input" id="go-hours" type="number" value="24"></div>' +
+        '<div class="field"><label>学分</label><input class="input" id="go-credits" type="number" step="0.5" value="1"></div>' +
+        '<div class="field"><label>讲数（自动生成章节）</label><input class="input" id="go-count" type="number" value="6"></div>' +
+        '<div class="field"><label>课程简介</label><input class="input" id="go-desc" placeholder="选填，学生端可见"></div>' +
+        '<div class="field"><label>&nbsp;</label><button class="btn" type="button" id="go-create">发布网课</button></div>' +
+        '</div>' +
+        '<p class="gov-note">发布后学生端「课程 → 网课」立即可学，学生每学一讲写入 data/onlineLearn.json；学完全部讲次即结课，学分同步到绩点学分的结课统计。</p></div>' +
+        '<div class="lib-card"><h3>网课列表（' + list.length + '）</h3>' +
+        '<div class="gov-kpi">' +
+        '<div class="cell"><b>' + list.length + '</b><span>网课总数</span></div>' +
+        '<div class="cell"><b>' + learners + '</b><span>学习人次</span></div>' +
+        '<div class="cell"><b>' + finished + '</b><span>结课人次</span></div>' +
+        '<div class="cell"><b>' + (list.length ? Math.round(list.reduce((n, c) => n + Number(c.avgProgress || 0), 0) / list.length) : 0) + '%</b><span>平均进度</span></div>' +
+        '</div>' +
+        '<div class="tbl-wrap"><table class="lib-table"><thead><tr><th>课程</th><th>授课教师</th><th class="num">章节 / 学分</th>' +
+        '<th class="num">学习人数</th><th class="num">结课人数</th><th class="num">平均进度</th><th>操作</th></tr></thead><tbody>' +
+        (rows || '<tr><td colspan="7">还没有发布网课</td></tr>') + '</tbody></table></div></div>';
+    }
+    if (special === 'govCert') {
+      const list = ((g.certificates && g.certificates.list) || []);
+      const allSignups = list.reduce((n, c) => n + ((c.signups || []).length), 0);
+      const paidCount = list.reduce((n, c) => n + ((c.signups || []).filter((s) => s.paid).length), 0);
+      const feeSum = list.reduce((n, c) => n + (c.signups || []).filter((s) => s.paid).reduce((m, s) => m + Number(s.fee || 0), 0), 0);
+      const rows = list.map((c) => {
+        const signups = c.signups || [];
+        const quota = Number(c.quota || 0);
+        const pct = quota ? Math.min(100, Math.round(signups.length * 100 / quota)) : 0;
+        return '<tr><td class="nw"><b>' + esc(c.name) + '</b><br><span class="tiny muted">' + esc(c.org || '') + ' · ' + esc(c.level || '') + '</span></td>' +
+          '<td class="num">¥ ' + Number(c.fee || 0).toFixed(2) + '</td>' +
+          '<td class="nw">' + esc(c.examDate || '—') + '<br><span class="tiny muted">截止 ' + esc(c.deadline || '—') + '</span></td>' +
+          '<td class="num">' + signups.length + (quota ? ' / ' + quota : '') + '<div class="prog"><i style="width:' + pct + '%"></i></div></td>' +
+          '<td class="num">' + signups.filter((s) => s.paid).length + '</td>' +
+          '<td class="nw"><button class="btn btn-sm btn-ghost" type="button" data-gct-signups="' + esc(c.id) + '">报名名单</button> ' +
+          '<button class="btn btn-sm btn-ghost" type="button" data-gct-del="' + esc(c.id) + '">删除</button></td></tr>';
+      }).join('');
+      return '<div class="lib-card"><h3>发布考证项目</h3>' +
+        '<div class="gov-form">' +
+        '<div class="field"><label>证书名称</label><input class="input" id="gct-name" placeholder="例如：全国计算机等级考试（二级）"></div>' +
+        '<div class="field"><label>发证机构</label><input class="input" id="gct-org" value="教育部教育考试院"></div>' +
+        '<div class="field"><label>类型</label><select class="input" id="gct-level"><option>国家级</option><option>省级</option><option>职业技能</option><option>社会证书</option></select></div>' +
+        '<div class="field"><label>报名费（元）</label><input class="input" id="gct-fee" type="number" value="120"></div>' +
+        '<div class="field"><label>考试日期</label><input class="input" id="gct-exam" type="date"></div>' +
+        '<div class="field"><label>报名截止</label><input class="input" id="gct-deadline" type="date"></div>' +
+        '<div class="field"><label>名额</label><input class="input" id="gct-quota" type="number" value="100"></div>' +
+        '<div class="field"><label>考点</label><input class="input" id="gct-place" value="韶关校区"></div>' +
+        '<div class="field"><label>说明</label><input class="input" id="gct-desc" placeholder="选填，学生端可见"></div>' +
+        '<div class="field"><label>&nbsp;</label><button class="btn" type="button" id="gct-create">发布证书项目</button></div>' +
+        '</div>' +
+        '<p class="gov-note">学生报名时可选「校园卡支付」（实时扣款并写校园卡流水）或「到校缴费」；取消报名时已缴费用原路退回校园卡。报名名单、缴费状态在本页实时汇总。</p></div>' +
+        '<div class="lib-card"><h3>证书项目（' + list.length + '）</h3>' +
+        '<div class="gov-kpi">' +
+        '<div class="cell"><b>' + list.length + '</b><span>证书项目</span></div>' +
+        '<div class="cell"><b>' + allSignups + '</b><span>累计报名</span></div>' +
+        '<div class="cell"><b>' + paidCount + '/' + allSignups + '</b><span>已缴费</span></div>' +
+        '<div class="cell"><b>¥ ' + feeSum.toFixed(2) + '</b><span>报名费收入</span></div>' +
+        '</div>' +
+        '<div class="tbl-wrap"><table class="lib-table"><thead><tr><th>项目</th><th class="num">报名费</th><th>考试 / 截止</th>' +
+        '<th class="num">已报 / 名额</th><th class="num">已缴费</th><th>操作</th></tr></thead><tbody>' +
+        (rows || '<tr><td colspan="6">还没有发布考证项目</td></tr>') + '</tbody></table></div></div>';
+    }
     if (special === 'govChat') {
       const all = (g.chatsAll || []).slice().sort((a, b) => String(b.at || '').localeCompare(String(a.at || '')));
       const ov = g.chatsOverview || { conversations: [], total: 0, messages: 0, people: 0 };
@@ -1113,6 +1197,8 @@ if (special === 'govFee') {
       else if (t.key === 'govFee') count = ((cache && cache.gov && cache.gov.feeBills && cache.gov.feeBills.bills) || []).length;
       else if (t.key === 'govChat') count = ((cache && cache.gov && cache.gov.chatsAll) || []).length;
       else if (t.key === 'govGpa') count = ((cache && cache.gov && cache.gov.gpaAll && cache.gov.gpaAll.students) || []).length;
+      else if (t.key === 'govOnline') count = ((cache && cache.gov && cache.gov.onlineCourses && cache.gov.onlineCourses.list) || []).length;
+      else if (t.key === 'govCert') count = ((cache && cache.gov && cache.gov.certificates && cache.gov.certificates.list) || []).length;
       else if (t.key === 'govPeople') {
         const p = gov.people || {};
         count = (p.students || []).length + (p.teachers || []).length + (p.staff || []).length;
@@ -1160,7 +1246,7 @@ if (special === 'govFee') {
       }
       if (App.can('*')) {
         try {
-          const [courses, people, applications, clubs, registrations, jobs, notices, books, feeAll, attendance, payroll, evaluations, feeBills, studentAtt, chatsAll, resignations, schedulePushes, chatsOverview, payrollRequests, gpaAll] = await Promise.all([
+          const [courses, people, applications, clubs, registrations, jobs, notices, books, feeAll, attendance, payroll, evaluations, feeBills, studentAtt, chatsAll, resignations, schedulePushes, chatsOverview, payrollRequests, gpaAll, onlineCourses, certificates] = await Promise.all([
             Api.get('/courses'), Api.get('/people'), Api.get('/applications'),
             Api.get('/clubs'), Api.get('/registrations?scope=all'), Api.get('/jobs'),
             Api.get('/notices'), Api.get('/books'), Api.get('/fees?type=' + encodeURIComponent('全部')),
@@ -1174,9 +1260,11 @@ if (special === 'govFee') {
             Api.get('/schedule/pushes', false),
             Api.get('/chats/overview', false),
             Api.get('/payroll/requests', false),
-            Api.get('/gpa/all', false)
+            Api.get('/gpa/all', false),
+            Api.get('/onlineCourses?stats=1', false),
+            Api.get('/certificates?scope=all', false)
           ]);
-          cache.gov = { courses, people, applications, clubs, registrations, jobs, notices, books, fees: (feeAll && feeAll.records) || [], attendance, payroll, evaluations, feeBills, studentAtt, chatsAll, resignations, schedulePushes, chatsOverview, payrollRequests, gpaAll };
+          cache.gov = { courses, people, applications, clubs, registrations, jobs, notices, books, fees: (feeAll && feeAll.records) || [], attendance, payroll, evaluations, feeBills, studentAtt, chatsAll, resignations, schedulePushes, chatsOverview, payrollRequests, gpaAll, onlineCourses, certificates };
           stampNow();
         } catch (e) { cache.gov = null; }
       }
@@ -1224,6 +1312,14 @@ if (special === 'govFee') {
     govGpa: async () => {
       cache.gov = cache.gov || {};
       cache.gov.gpaAll = await Api.get('/gpa/all', false);
+    },
+    govOnline: async () => {
+      cache.gov = cache.gov || {};
+      cache.gov.onlineCourses = await Api.get('/onlineCourses?stats=1', false);
+    },
+    govCert: async () => {
+      cache.gov = cache.gov || {};
+      cache.gov.certificates = await Api.get('/certificates?scope=all', false);
     },
     govEval: async () => {
       cache.gov = cache.gov || {};
@@ -1294,7 +1390,7 @@ if (special === 'govFee') {
         cache = await Api.get('/admin/stats', false);
         if (App.can('*')) {
           try {
-            const [courses, people, applications, clubs, registrations, jobs, notices, books, feeAll, attendance, payroll, evaluations, feeBills, studentAtt, chatsAll, resignations, schedulePushes, chatsOverview, payrollRequests, gpaAll] = await Promise.all([
+            const [courses, people, applications, clubs, registrations, jobs, notices, books, feeAll, attendance, payroll, evaluations, feeBills, studentAtt, chatsAll, resignations, schedulePushes, chatsOverview, payrollRequests, gpaAll, onlineCourses, certificates] = await Promise.all([
               Api.get('/courses'), Api.get('/people'), Api.get('/applications'),
               Api.get('/clubs'), Api.get('/registrations?scope=all'), Api.get('/jobs'),
               Api.get('/notices'), Api.get('/books'), Api.get('/fees?type=' + encodeURIComponent('全部')),
@@ -1308,9 +1404,11 @@ if (special === 'govFee') {
               Api.get('/schedule/pushes', false),
               Api.get('/chats/overview', false),
               Api.get('/payroll/requests', false),
-              Api.get('/gpa/all', false)
+              Api.get('/gpa/all', false),
+              Api.get('/onlineCourses?stats=1', false),
+              Api.get('/certificates?scope=all', false)
             ]);
-            cache.gov = { courses, people, applications, clubs, registrations, jobs, notices, books, fees: (feeAll && feeAll.records) || [], attendance, payroll, evaluations, feeBills, studentAtt, chatsAll, resignations, schedulePushes, chatsOverview, payrollRequests, gpaAll };
+            cache.gov = { courses, people, applications, clubs, registrations, jobs, notices, books, fees: (feeAll && feeAll.records) || [], attendance, payroll, evaluations, feeBills, studentAtt, chatsAll, resignations, schedulePushes, chatsOverview, payrollRequests, gpaAll, onlineCourses, certificates };
           } catch (e) { cache.gov = cache.gov || null; }
         }
         repaint();
@@ -1446,6 +1544,121 @@ if (special === 'govFee') {
       paintCourseEditor();
 
       body.addEventListener('click', async (e) => {
+        // ---- 网课：发布 / 删除 / 学习名单
+        if (e.target.closest('#go-create')) {
+          const btn = e.target.closest('#go-create');
+          const v = (id) => { const el = document.getElementById(id); return el ? el.value.trim() : ''; };
+          if (!v('go-name')) { toast('请填写网课名称'); return; }
+          btn.disabled = true;
+          btn.textContent = '发布中…';
+          try {
+            const res = await Api.post('/onlineCourses', {
+              name: v('go-name'), platform: v('go-platform'), teacher: v('go-teacher') || '教务处',
+              college: v('go-college'), hours: Number(v('go-hours')) || 0, credits: Number(v('go-credits')) || 0,
+              chapterCount: Number(v('go-count')) || 6, desc: v('go-desc'),
+              operator: (App.state.user && App.state.user.name) || '管理员'
+            });
+            await load(true);
+            body.innerHTML = renderTab(cache);
+            toast(res.message || '网课已发布', 2800);
+          } catch (err) {
+            toast(err.message);
+            btn.disabled = false;
+            btn.textContent = '发布网课';
+          }
+          return;
+        }
+        if (e.target.closest('[data-go-del]')) {
+          const btn = e.target.closest('[data-go-del]');
+          const ok = await dialog({ title: '删除网课', message: '删除后学生端立即下线，已产生的学习记录保留。确定删除吗？', confirm: '确定删除' });
+          if (!ok) return;
+          try {
+            await Api.post('/onlineCourses/' + btn.dataset.goDel + '/remove', {});
+            await load(true);
+            body.innerHTML = renderTab(cache);
+            toast('网课已删除');
+          } catch (err) { toast(err.message); }
+          return;
+        }
+        if (e.target.closest('[data-go-learners]')) {
+          const id = e.target.closest('[data-go-learners]').dataset.goLearners;
+          const c = (((cache.gov || {}).onlineCourses || {}).list || []).filter((x) => x.id === id)[0];
+          if (!c) { toast('网课不存在'); return; }
+          const rows = (c.learnList || []).map((r, i) =>
+            '<tr><td class="num">' + (i + 1) + '</td><td class="nw">' + esc(r.name || r.account) +
+            '<br><span class="tiny muted">' + esc(r.account) + '</span></td>' +
+            '<td class="nw">' + esc(r.className || '—') + '</td>' +
+            '<td class="num">' + r.done + '/' + r.total + ' · ' + r.progress + '%</td>' +
+            '<td class="nw">' + (r.finished ? '已结课' : '学习中') + '</td>' +
+            '<td class="nw">' + esc(r.lastAt || '—') + '</td></tr>').join('');
+          await modal({
+            title: c.name + ' · 学习名单',
+            body: (c.learnList || []).length
+              ? '<div class="tbl-wrap"><table class="lib-table"><thead><tr><th class="num">#</th><th>学生</th><th>班级</th>' +
+                '<th class="num">进度</th><th>状态</th><th>最近学习</th></tr></thead><tbody>' + rows + '</tbody></table></div>'
+              : '<p class="empty">还没有学生学习这门网课</p>',
+            actions: [{ label: '关闭', value: 1 }]
+          });
+          return;
+        }
+        // ---- 考证：发布 / 删除 / 报名名单
+        if (e.target.closest('#gct-create')) {
+          const btn = e.target.closest('#gct-create');
+          const v = (id) => { const el = document.getElementById(id); return el ? el.value.trim() : ''; };
+          if (!v('gct-name')) { toast('请填写证书名称'); return; }
+          btn.disabled = true;
+          btn.textContent = '发布中…';
+          try {
+            const res = await Api.post('/certificates', {
+              name: v('gct-name'), org: v('gct-org'), level: v('gct-level'), fee: Number(v('gct-fee')) || 0,
+              examDate: v('gct-exam'), deadline: v('gct-deadline') || '', quota: Number(v('gct-quota')) || 100,
+              place: v('gct-place'), desc: v('gct-desc'),
+              operator: (App.state.user && App.state.user.name) || '管理员'
+            });
+            await load(true);
+            body.innerHTML = renderTab(cache);
+            toast(res.message || '证书项目已发布', 2800);
+          } catch (err) {
+            toast(err.message);
+            btn.disabled = false;
+            btn.textContent = '发布证书项目';
+          }
+          return;
+        }
+        if (e.target.closest('[data-gct-del]')) {
+          const btn = e.target.closest('[data-gct-del]');
+          const ok = await dialog({ title: '删除证书项目', message: '删除后学生端不再展示，已报名记录一并清除且不再退费。确定删除吗？', confirm: '确定删除' });
+          if (!ok) return;
+          try {
+            await Api.post('/certificates/' + btn.dataset.gctDel + '/remove', {});
+            await load(true);
+            body.innerHTML = renderTab(cache);
+            toast('证书项目已删除');
+          } catch (err) { toast(err.message); }
+          return;
+        }
+        if (e.target.closest('[data-gct-signups]')) {
+          const id = e.target.closest('[data-gct-signups]').dataset.gctSignups;
+          const c = (((cache.gov || {}).certificates || {}).list || []).filter((x) => x.id === id)[0];
+          if (!c) { toast('项目不存在'); return; }
+          const rows = (c.signups || []).map((s, i) =>
+            '<tr><td class="num">' + (i + 1) + '</td><td class="nw">' + esc(s.name || s.account) +
+            '<br><span class="tiny muted">' + esc(s.account) + '</span></td>' +
+            '<td class="nw">' + esc(s.className || '—') + '</td>' +
+            '<td class="num">¥ ' + Number(s.fee || 0).toFixed(2) + '</td>' +
+            '<td class="nw">' + (s.paid ? '<span class="status paid">已缴</span>' : '<span class="status wait">待缴</span>') + '</td>' +
+            '<td class="nw">' + esc(s.channel || '') + '</td><td class="nw">' + esc(s.at || '') + '</td></tr>').join('');
+          await modal({
+            title: c.name + ' · 报名名单',
+            body: (c.signups || []).length
+              ? '<div class="tbl-wrap"><table class="lib-table"><thead><tr><th class="num">#</th><th>姓名</th><th>班级</th>' +
+                '<th class="num">报名费</th><th>缴费</th><th>渠道</th><th>报名时间</th></tr></thead><tbody>' + rows + '</tbody></table></div>'
+              : '<p class="empty">还没有人报名该项目</p>',
+            actions: [{ label: '关闭', value: 1 }]
+          });
+          return;
+        }
+
         // ---- 缴费：发起待缴账单
         if (e.target.closest('#gf-create-bill')) {
           const btn = e.target.closest('#gf-create-bill');

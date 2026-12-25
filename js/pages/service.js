@@ -701,13 +701,13 @@
         '<span class="tiny muted">' + (latest ? '最近推送 ' + esc(latest.at) + ' · ' + esc(latest.by || '教务处') : '等待教务处推送') + '</span></h3>' +
         (pushed || '<p class="ck-empty">教务处还没有推送本班课表</p>') + '</div>';
       const short = [
-        { name: '选修', icon: 'course' },
-        { name: '网课', icon: 'book' },
-        { name: '考证', icon: 'job' },
-        { name: '查询成绩', icon: 'profile' }
+        { name: '选修', icon: 'course', path: '#/electives' },
+        { name: '网课', icon: 'book', path: '#/onlineCourse' },
+        { name: '考证', icon: 'job', path: '#/certificate' },
+        { name: '查询成绩', icon: 'profile', path: '#/score' }
       ];
       const quick = short.map((s) =>
-        '<a href="javascript:;" data-quick="' + s.name + '"><span class="sq">' + icon(s.icon) + '</span><span>' + s.name + '</span></a>').join('');
+        '<a href="' + s.path + '"><span class="sq">' + icon(s.icon) + '</span><span>' + s.name + '</span></a>').join('');
 
       const head = '<tr><th style="width:26px"></th><th style="width:16px"></th>' +
         data.days.map((d) => '<th>' + esc(d) + '</th>').join('') + '</tr>';
@@ -745,7 +745,9 @@
 
     mounted() {
       $$('[data-quick]').forEach((a) => a.addEventListener('click', () => {
-        toast(a.dataset.quick + '功能建设中，敬请期待');
+        const map = { '选修': '#/electives', '网课': '#/onlineCourse', '考证': '#/certificate', '查询成绩': '#/score' };
+        const target = map[a.dataset.quick];
+        if (target) location.hash = target;
       }));
     }
   };
@@ -1238,6 +1240,268 @@
         try {
           await Api.post('/courses/' + btn.dataset.join + '/join', { studentId: myId, studentName: me.name || '' });
           toast('报名成功，已加入该选修课');
+          App.refresh();
+        } catch (e) {
+          toast(e.message);
+          btn.disabled = false;
+        }
+      }));
+    }
+  };
+
+  /* ------------------------------------------------------------------ 网课 */
+  window.Pages.onlineCourse = {
+    title: '网课',
+    back: true,
+    parent: '/course',
+    async render() {
+      const me = App.state.user || {};
+      const role = me.role || (App.state.profile && App.state.profile.role) || '学生';
+      const teacher = role === '教师';
+      const data = await Api.get('/onlineCourses' + (teacher ? '?stats=1' : ''), false);
+      const list = data.list || [];
+      const s = data.summary || {};
+
+      if (!list.length) {
+        return '<p class="empty">教务处还没有发布网课，发布后这里可直接学习并记录学时</p>';
+      }
+
+      const learners = list.reduce((n, c) => n + Number(c.learners || 0), 0);
+      const finished = list.reduce((n, c) => n + Number(c.finishedCount || 0), 0);
+      const avg = list.length
+        ? Math.round(list.reduce((n, c) => n + Number(c.avgProgress || 0), 0) / list.length)
+        : 0;
+      const kpi = '<div class="ck-grid">' +
+        (teacher
+          ? '<div class="ck-cell"><b>' + list.length + '</b><span>网课总数</span></div>' +
+            '<div class="ck-cell"><b>' + learners + '</b><span>学习人次</span></div>' +
+            '<div class="ck-cell"><b>' + finished + '</b><span>结课人次</span></div>' +
+            '<div class="ck-cell"><b>' + avg + '%</b><span>平均进度</span></div>'
+          : '<div class="ck-cell"><b>' + (s.myLearning || 0) + '</b><span>在学网课</span></div>' +
+            '<div class="ck-cell"><b>' + (s.myFinished || 0) + '</b><span>已结课</span></div>' +
+            '<div class="ck-cell"><b>' + Number(s.myHours || 0).toFixed(1) + '</b><span>累计学时</span></div>' +
+            '<div class="ck-cell"><b>' + Number(s.myCredits || 0) + '</b><span>已得学分</span></div>') +
+        '</div>';
+
+      const cards = list.map((c) => {
+        const chapters = c.chapters || [];
+        const total = Number(c.chapterTotal || chapters.length);
+        const pct = teacher ? Number(c.avgProgress || 0) : Number(c.myProgress || 0);
+        const nextIdx = Math.max(0, Math.min(Number(c.myDone || 0), Math.max(0, total - 1)));
+        const next = chapters[nextIdx] ? chapters[nextIdx].title : '';
+        const badge = teacher
+          ? '<span class="status ' + (c.learners ? 'wait' : 'unpaid') + '">' + (c.learners || 0) + ' 人在学</span>'
+          : c.myFinished
+            ? '<span class="status paid">已结课</span>'
+            : c.myDone
+              ? '<span class="status wait">学习中</span>'
+              : '<span class="status unpaid">未开始</span>';
+        const chapterRows = chapters.map((ch, i) => {
+          const done = i < Number(c.myDone || 0);
+          return '<div class="oc-ch' + (done ? ' done' : '') + '">' +
+            '<span class="oc-idx">' + (i + 1) + '</span>' +
+            '<span class="oc-title">' + esc(ch.title) + '</span>' +
+            '<span class="tiny muted">' + esc(ch.minutes || 0) + ' 分钟</span>' +
+            '<span class="oc-flag">' + (done ? '已学' : '未学') + '</span></div>';
+        }).join('');
+        const ops = teacher
+          ? '<div class="fee-ops"><button class="btn btn-sm btn-ghost" type="button" data-oc-learners="' + esc(c.id) + '">学习名单</button>' +
+            '<span class="tiny muted">共 ' + (c.learners || 0) + ' 人 · 结课 ' + (c.finishedCount || 0) + ' 人</span></div>'
+          : c.myFinished
+            ? '<div class="fee-ops"><span class="tiny muted">已学完全部 ' + total + ' 讲，' + Number(c.credits || 0) + ' 学分已记录</span></div>'
+            : '<div class="fee-ops"><button class="btn btn-sm" type="button" data-oc-learn="' + esc(c.id) + '">继续学习（第 ' + (Number(c.myDone || 0) + 1) + ' 讲）</button>' +
+              '<button class="btn btn-sm btn-ghost" type="button" data-oc-ch="' + esc(c.id) + '">查看章节</button></div>';
+        return '<article class="fee-card oc-card">' +
+          '<div class="top"><span class="amount">' + esc(c.name) + '</span>' + badge + '</div>' +
+          '<div class="small" style="margin-top:4px">' + esc(c.desc || '') + '</div>' +
+          '<div class="sub">' +
+          '<span>' + esc(c.platform || '校内平台') + '</span>' +
+          '<span>授课：' + esc(c.teacher || '—') + '</span>' +
+          '<span>' + esc(c.college || '') + '</span>' +
+          '<span>' + esc(c.hours || 0) + ' 学时 · ' + Number(c.credits || 0) + ' 学分</span>' +
+          '</div>' +
+          '<div class="sub"><span>共 ' + total + ' 讲' + (next ? ' · 下一讲：' + esc(next) : '') + '</span>' +
+          '<span>' + (teacher ? '平均进度' : '我的进度') + ' ' + pct + '%</span></div>' +
+          '<div class="prog"><i style="width:' + pct + '%"></i></div>' +
+          '<div class="oc-chs">' + chapterRows + '</div>' +
+          ops +
+          '</article>';
+      }).join('');
+
+      return '<div class="section"><h2>在线课程</h2>' +
+        '<span class="small muted">' + (teacher ? '按课程查看学习人数、结课情况与学习名单' : '逐讲学习并自动记录学时，学完可累计学分') + '</span></div>' +
+        kpi + '<div class="oc-list">' + cards + '</div>';
+    },
+
+    mounted() {
+      $$('[data-oc-learn]').forEach((btn) => btn.addEventListener('click', async () => {
+        btn.disabled = true;
+        try {
+          const r = await Api.post('/onlineCourses/' + btn.dataset.ocLearn + '/learn', {});
+          toast(r.message || '已记录学习进度');
+          App.refresh();
+        } catch (e) {
+          toast(e.message);
+          btn.disabled = false;
+        }
+      }));
+
+      $$('[data-oc-ch]').forEach((btn) => btn.addEventListener('click', async () => {
+        const data = await Api.get('/onlineCourses', false);
+        const c = (data.list || []).filter((x) => x.id === btn.dataset.ocCh)[0];
+        if (!c) { toast('课程已下线'); return; }
+        const rows = (c.chapters || []).map((ch, i) => {
+          const done = i < Number(c.myDone || 0);
+          return '<div class="oc-ch' + (done ? ' done' : '') + '"><span class="oc-idx">' + (i + 1) + '</span>' +
+            '<span class="oc-title">' + esc(ch.title) + '</span>' +
+            '<span class="tiny muted">' + esc(ch.minutes || 0) + ' 分钟</span>' +
+            '<span class="oc-flag">' + (done ? '已学' : '未学') + '</span></div>';
+        }).join('');
+        await modal({ title: c.name + ' · 章节目录', body: '<div class="oc-chs">' + rows + '</div>', actions: [{ label: '关闭', value: 1 }] });
+      }));
+
+      $$('[data-oc-learners]').forEach((btn) => btn.addEventListener('click', async () => {
+        const data = await Api.get('/onlineCourses?stats=1', false);
+        const c = (data.list || []).filter((x) => x.id === btn.dataset.ocLearners)[0];
+        if (!c) { toast('课程已下线'); return; }
+        const rows = (c.learnList || []).map((r, i) =>
+          '<tr><td class="num">' + (i + 1) + '</td><td class="nw">' + esc(r.name || r.account) +
+          '<br><span class="tiny muted">' + esc(r.account) + '</span></td>' +
+          '<td class="nw">' + esc(r.className || '—') + '</td>' +
+          '<td class="num">' + r.done + '/' + r.total + '</td>' +
+          '<td class="num">' + r.progress + '%</td>' +
+          '<td class="nw">' + (r.finished ? '<span class="status paid">已结课</span>' : '<span class="status wait">学习中</span>') + '</td>' +
+          '<td class="nw">' + esc(r.lastAt || '—') + '</td></tr>').join('');
+        await modal({
+          title: c.name + ' · 学习名单',
+          body: (c.learnList || []).length
+            ? '<div class="tbl-wrap"><table class="lib-table"><thead><tr><th class="num">#</th><th>学生</th><th>班级</th>' +
+              '<th class="num">进度</th><th class="num">完成度</th><th>状态</th><th>最近学习</th></tr></thead><tbody>' + rows + '</tbody></table></div>'
+            : '<p class="empty">还没有学生学习这门网课</p>',
+          actions: [{ label: '关闭', value: 1 }]
+        });
+      }));
+    }
+  };
+
+  /* ------------------------------------------------------------------ 考证 */
+  window.Pages.certificate = {
+    title: '考证',
+    back: true,
+    parent: '/course',
+    async render() {
+      const data = await Api.get('/certificates', false);
+      const list = data.list || [];
+      const mine = data.mine || [];
+      const s = data.summary || {};
+
+      const kpi = '<div class="ck-grid">' +
+        '<div class="ck-cell"><b>' + (s.total || list.length) + '</b><span>可报项目</span></div>' +
+        '<div class="ck-cell"><b>' + (s.signed || 0) + '</b><span>我已报名</span></div>' +
+        '<div class="ck-cell"><b>¥ ' + Number(s.fee || 0).toFixed(0) + '</b><span>报名费合计</span></div>' +
+        '<div class="ck-cell"><b>' + (s.paid || 0) + '/' + (s.signed || 0) + '</b><span>已缴费</span></div>' +
+        '</div>';
+
+      const cards = list.map((c) => {
+        const mineRec = c.mine;
+        const closed = c.closed;
+        const full = Number(c.quota || 0) > 0 && Number(c.signupCount || 0) >= Number(c.quota || 0);
+        const state = mineRec
+          ? '<span class="status ' + (mineRec.paid ? 'paid' : 'wait') + '">' + esc(mineRec.status || '已报名') + '</span>'
+          : closed
+            ? '<span class="status unpaid">已截止</span>'
+            : full
+              ? '<span class="status unpaid">名额已满</span>'
+              : '<span class="status unpaid">可报名</span>';
+        const ops = mineRec
+          ? '<div class="fee-ops"><span class="tiny muted">报名时间 ' + esc(mineRec.at || '') + ' · ' +
+            (mineRec.paid ? '已缴费（' + esc(mineRec.channel || '校园卡') + '）' : '待缴费，请到财务处缴纳') + '</span>' +
+            '<button class="btn btn-sm btn-ghost" type="button" data-ct-cancel="' + esc(c.id) + '">取消报名</button></div>'
+          : closed
+            ? '<div class="fee-ops"><span class="tiny muted">报名已于 ' + esc(c.deadline) + ' 截止</span></div>'
+            : full
+              ? '<div class="fee-ops"><span class="tiny muted">名额已满，可等待补位</span></div>'
+              : '<div class="fee-ops"><button class="btn btn-sm" type="button" data-ct-signup="' + esc(c.id) + '">立即报名</button></div>';
+        return '<article class="fee-card">' +
+          '<div class="top"><span class="amount">' + esc(c.name) + '</span>' + state + '</div>' +
+          '<div class="small" style="margin-top:4px">' + esc(c.desc || '') + '</div>' +
+          '<div class="sub">' +
+          '<span>' + esc(c.org || '') + '</span><span>' + esc(c.level || '') + '</span>' +
+          '<span>报名费 ¥ ' + Number(c.fee || 0).toFixed(2) + '</span>' +
+          '</div>' +
+          '<div class="sub">' +
+          '<span>考试日期 ' + esc(c.examDate || '待定') + '</span>' +
+          '<span>报名截止 ' + esc(c.deadline || '—') + '</span>' +
+          '<span>考点 ' + esc(c.place || '') + '</span>' +
+          '</div>' +
+          '<div class="sub"><span>已报 ' + (c.signupCount || 0) + (Number(c.quota || 0) ? ' / ' + c.quota : '') +
+          ' 人' + (Number(c.quota || 0) ? '，剩余 ' + c.remain + ' 个名额' : '') + '</span></div>' +
+          ops +
+          '</article>';
+      }).join('');
+
+      const mineRows = mine.map((c) =>
+        '<tr><td class="nw">' + esc(c.name) + '<br><span class="tiny muted">' + esc(c.org || '') + '</span></td>' +
+        '<td class="num">¥ ' + Number(c.fee || 0).toFixed(2) + '</td>' +
+        '<td class="nw">' + esc(c.examDate || '—') + '</td>' +
+        '<td class="nw">' + esc(c.place || '') + '</td>' +
+        '<td class="nw"><span class="status ' + (c.myPaid ? 'paid' : 'wait') + '">' + esc(c.myStatus || '已报名') + '</span></td>' +
+        '<td class="nw">' + esc(c.myAt || '') + '</td></tr>').join('');
+
+      return '<div class="section"><h2>职业资格与等级证书</h2>' +
+        '<span class="small muted">报名费支持校园卡实时扣款，明细同步财务处与校园卡流水</span></div>' +
+        kpi +
+        '<div class="oc-list">' + (cards || '<p class="empty">暂无开放报名的证书项目</p>') + '</div>' +
+        (mine.length
+          ? '<div class="section" style="margin-top:16px"><h2>我的报名（' + mine.length + '）</h2>' +
+            '<span class="small muted">缴费状态与考场安排以本表为准</span></div>' +
+            '<div class="tbl-wrap"><table class="lib-table"><thead><tr><th>项目</th><th class="num">报名费</th>' +
+            '<th>考试日期</th><th>考点</th><th>状态</th><th>报名时间</th></tr></thead><tbody>' + mineRows + '</tbody></table></div>'
+          : '');
+    },
+
+    mounted() {
+      $$('[data-ct-signup]').forEach((btn) => btn.addEventListener('click', async () => {
+        const data = await Api.get('/certificates', false);
+        const c = (data.list || []).filter((x) => x.id === btn.dataset.ctSignup)[0];
+        if (!c) { toast('项目已下线'); return; }
+        const go = await modal({
+          title: '报名确认',
+          body: '<p class="small"><b>' + esc(c.name) + '</b></p>' +
+            '<div class="kv-box" style="margin-top:8px">' +
+            '<p><b>发证机构</b><span>' + esc(c.org || '') + '</span></p>' +
+            '<p><b>报名费</b><span>¥ ' + Number(c.fee || 0).toFixed(2) + '</span></p>' +
+            '<p><b>考试日期</b><span>' + esc(c.examDate || '待定') + '</span></p>' +
+            '<p><b>报名截止</b><span>' + esc(c.deadline || '—') + '</span></p>' +
+            '<p><b>考点</b><span>' + esc(c.place || '') + '</span></p>' +
+            '</div>' +
+            '<p class="tiny muted" style="margin-top:8px">选择「校园卡支付」会立即从本人校园卡扣款并写入消费流水；' +
+            '选择「到校缴费」先占名额，报名费由财务处收取后确认。</p>',
+          actions: [
+            { label: '校园卡支付', value: 'card' },
+            { label: '到校缴费', value: 'cash' },
+            { label: '取消', value: '', ghost: true }
+          ]
+        });
+        if (!go) return;
+        btn.disabled = true;
+        try {
+          const r = await Api.post('/certificates/' + c.id + '/signup', { channel: go === 'card' ? '校园卡' : '到校缴费' });
+          toast(r.message || '报名成功');
+          App.refresh();
+        } catch (e) {
+          toast(e.message);
+          btn.disabled = false;
+        }
+      }));
+
+      $$('[data-ct-cancel]').forEach((btn) => btn.addEventListener('click', async () => {
+        const ok = await dialog({ title: '取消报名', message: '取消后名额将释放，已缴报名费原路退回校园卡。确定取消吗？', confirm: '确定取消' });
+        if (!ok) return;
+        btn.disabled = true;
+        try {
+          const r = await Api.post('/certificates/' + btn.dataset.ctCancel + '/cancel', {});
+          toast(r.message || '已取消报名');
           App.refresh();
         } catch (e) {
           toast(e.message);

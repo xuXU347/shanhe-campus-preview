@@ -51,6 +51,8 @@
     feedback: { page: 'feedback' },
     affairs: { page: 'affairs' },
     electives: { page: 'electives', roles: ['学生', '教师'] },
+    onlineCourse: { page: 'onlineCourse', roles: ['学生', '教师'] },
+    certificate: { page: 'certificate', roles: ['学生', '教师'] },
     score: { page: 'score', roles: ['学生'] },
     teaching: { page: 'teaching', perm: 'teaching' },
     myOrders: { page: 'myOrders' },

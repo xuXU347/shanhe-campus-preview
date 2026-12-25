@@ -61,7 +61,7 @@
         '  <div class="auth-brand">' +
         '    <span class="logo logo-mark">山</span>' +
         '    <span class="brand-lines">' +
-        '      <span class="line1"><span class="t1">山河大学</span><span class="t2">智慧校园运维平台</span></span>' +
+        '      <span class="line1"><span class="t1">山河大学</span><span class="t2">智慧校园平台</span></span>' +
         '      <span class="t3">专注智慧校园软硬件系统维护与保障</span>' +
         '    </span>' +
         '  </div>' +
@@ -171,12 +171,25 @@
       // 四类演示角色：学生 / 教师 / 管理员 / 后勤，登录后进入各自权限的页面
       const roleBox = $('#demo-roles');
       if (roleBox) {
-        Api.get('/auth/demo', false).then((demolist) => {
+        Api.get('/auth/demo', false).then((all) => {
+          // 每个角色最多展示 2 个演示账号，避免名册扩大后快捷登录区被塞满
+          const seen = {};
+          const ORDER = ['学生', '教师', '管理员', '后勤', '财务处'];
+          const demolist = (all || []).filter((d) => {
+            const k = d.role || '';
+            seen[k] = (seen[k] || 0) + 1;
+            return seen[k] <= 2;
+          }).sort((a, b) => {
+            const ra = ORDER.indexOf(a.role) < 0 ? 99 : ORDER.indexOf(a.role);
+            const rb = ORDER.indexOf(b.role) < 0 ? 99 : ORDER.indexOf(b.role);
+            return ra - rb;
+          });
           roleBox.innerHTML = '<p class="demo-title">演示角色快捷登录</p>' +
             demolist.map((d) =>
               '<button type="button" class="demo-role" data-acc="' + esc(d.account) + '">' +
               '<b>' + esc(d.role) + '</b><span>' + esc(d.name) + ' · ' + esc(d.org || d.account) + '</span>' +
-              '</button>').join('');
+              '</button>').join('') +
+            '<p class="tiny muted">更多名册账号可直接输入学号 / 工号登录，初始密码 123456</p>';
           $$('[data-acc]', roleBox).forEach((btn) => btn.addEventListener('click', async () => {
             btn.disabled = true;
             try {

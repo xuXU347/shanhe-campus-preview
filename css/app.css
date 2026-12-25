@@ -1972,10 +1972,10 @@ html, body { overflow-x: clip; }
 /* ================= 第 9 轮：私聊 / 缴费勾选 / 名册宽表 / 聊天记录 ================= */
 .tbl-wrap { width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
 .tbl-wrap .lib-table { min-width: 620px; }
-.gov-people-table { min-width: 1180px; font-size: 12.5px; }
+.tbl-wrap .gov-people-table { min-width: 1180px; font-size: 12.5px; }
 .gov-people-table td, .gov-people-table th { padding: 6px 8px; }
 .gov-people-table .gp-status { height: 30px; min-height: 30px; padding: 0 6px; font-size: 12px; min-width: 84px; border-radius: 8px; }
-.gov-chat-table { min-width: 860px; }
+.tbl-wrap .gov-chat-table { min-width: 860px; }
 .gov-chat-table .chat-msg { min-width: 260px; max-width: 460px; line-height: 1.6; white-space: pre-wrap; word-break: break-word; color: #26424c; }
 .fee-checks { display: grid; grid-template-columns: repeat(auto-fill, minmax(158px, 1fr)); gap: 6px 10px; max-height: 210px; overflow-y: auto; border: 1px solid #E7F1F3; border-radius: 10px; padding: 10px; background: #FBFDFE; }
 .fee-check { display: flex; align-items: center; gap: 7px; font-size: 13px; color: #26424c; cursor: pointer; }
@@ -2183,4 +2183,21 @@ html, body { overflow-x: clip; }
 @media (max-width: 640px) {
   .fee-query-row { flex-wrap: wrap; }
   .fee-query-row .input { max-width: none; width: 100%; }
+}
+
+/* ---------------- 网课 / 考证（课程页快捷入口） ---------------- */
+.oc-list { display: grid; gap: 10px; padding: 0 12px 16px; }
+.oc-card .oc-chs { margin-top: 10px; display: grid; gap: 6px; }
+.oc-ch { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: #4b646d;
+  background: #f7fafc; border-radius: 8px; padding: 6px 10px; }
+.oc-ch.done { background: rgba(69, 195, 232, .10); color: #1d6c86; }
+.oc-ch .oc-idx { flex: 0 0 20px; height: 20px; line-height: 20px; text-align: center; border-radius: 50%;
+  background: #e3eef3; color: #45606a; font-size: 11px; font-weight: 600; }
+.oc-ch.done .oc-idx { background: #45c3e8; color: #fff; }
+.oc-ch .oc-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.oc-ch .oc-flag { flex: 0 0 auto; font-size: 11px; color: #8b9ea4; }
+.oc-ch.done .oc-flag { color: #2c7a4c; }
+@media (max-width: 640px) {
+  .oc-ch .oc-title { white-space: normal; }
+  .oc-list { padding: 0 10px 16px; }
 }
