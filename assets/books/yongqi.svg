@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="600" height="840" viewBox="0 0 600 840">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#2E6E8E"/>
+      <stop offset="100%" stop-color="#48A9A6"/>
+    </linearGradient>
+  </defs>
+  <rect width="600" height="840" fill="url(#bg)"/>
+  <rect x="26" y="26" width="548" height="788" fill="none" stroke="#ffffff" stroke-opacity="0.35" stroke-width="2" rx="10"/>
+  <circle cx="300" cy="104" r="30" fill="#ffffff" fill-opacity="0.16"/>
+  <path d="M300 84 L312 106 L300 128 L288 106 Z" fill="#BFE9E4"/>
+  <text x="300" y="168" font-size="20" fill="#ffffff" fill-opacity="0.85" text-anchor="middle" letter-spacing="6">山河大学图书馆</text>
+  <line x1="150" y1="190" x2="450" y2="190" stroke="#BFE9E4" stroke-width="3" stroke-linecap="round"/>
+  <text x="300" y="250" font-size="52" font-weight="700" fill="#ffffff" text-anchor="middle" letter-spacing="3">被讨厌的勇气</text>
+  <text x="300" y="640" font-size="24" fill="#ffffff" fill-opacity="0.92" text-anchor="middle">岸见一郎 / 古贺史健</text>
+  <rect x="210" y="672" width="180" height="38" rx="19" fill="#ffffff" fill-opacity="0.18"/>
+  <text x="300" y="698" font-size="20" fill="#ffffff" text-anchor="middle" letter-spacing="2">心理学</text>
+  <text x="300" y="776" font-size="16" fill="#ffffff" fill-opacity="0.6" text-anchor="middle" letter-spacing="4">SHANHE CAMPUS LIBRARY</text>
+</svg>

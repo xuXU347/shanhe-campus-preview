@@ -58,14 +58,11 @@
 
       return '' +
         '<div class="auth' + (state.mode === 'register' ? ' auth-reg' : '') + '">' +
-        '  <div class="auth-brand">' +
-        '    <span class="logo logo-mark">山</span>' +
-        '    <span class="brand-lines">' +
-        '      <span class="line1"><span class="t1">山河大学</span><span class="t2">智慧校园平台</span></span>' +
-        '      <span class="t3">专注智慧校园软硬件系统维护与保障</span>' +
-        '    </span>' +
+        '  <div class="auth-head">' +
+        '    <span class="auth-logo"><img src="assets/logo.png" alt="山河大学"></span>' +
+        '    <b class="auth-name">山河大学</b>' +
+        '    <span class="auth-sub">智慧校园平台</span>' +
         '  </div>' +
-        '  <div class="auth-hero"><span class="halo"><span class="hero-mark">山</span></span></div>' +
         '  <div class="auth-tabs">' + tabsHtml + '</div>' +
         '  <form class="auth-form" id="auth-form" autocomplete="off">' +
         '    <input class="input" name="account" id="account" placeholder="' + esc(t.accountLabel) + '" aria-label="' + esc(t.accountLabel) + '">' +
@@ -86,7 +83,7 @@
             '<div class="field" id="field-dept" hidden><label>所在部门</label><input class="input" id="reg-dept" placeholder="如：后勤保障处"></div>' +
             '<div class="field-row"><div class="field"><label>手机号</label><input class="input" id="reg-phone" placeholder="审核结果通知用" maxlength="11"></div>' +
             '<div class="field"><label>邮箱</label><input class="input" id="reg-email" placeholder="选填"></div></div>' +
-            '<div class="field"><label>申请说明</label><input class="input" id="reg-note" placeholder="选填，如：2026级新生入学，需开通校园账号"></div>'
+            '<div class="field"><label>申请说明</label><input class="input" id="reg-note" placeholder="选填，如：2039级新生入学，需开通校园账号"></div>'
           : '') +
         '    <div class="code-row">' +
         '      <input class="input" name="code" id="code" placeholder="请输入验证码" aria-label="验证码" maxlength="6">' +
@@ -110,7 +107,7 @@
           ? '    <button class="btn auth-wide" type="submit" id="submit-btn">一键找回</button>'
           : '') +
         '  </form>' +
-        '  <div class="auth-tip">演示账号 2040101009，密码 123456（任意不少于 4 位的密码均可登录）</div>' +
+        '  <div class="auth-tip">本机演示可点击下方角色；正式登录请使用已开通学号 / 工号与密码，新注册密码至少 8 位</div>' +
         '<div class="demo-roles" id="demo-roles"></div>' +
         '  <div class="auth-foot">' +
         '    <div class="auth-socials">' +
@@ -162,7 +159,7 @@
 
       const quick = $('#quick-btn');
       quick && quick.addEventListener('click', () => {
-        account.value = '2040101009';
+        account.value = '2040101017';
         $('#password').value = '123456';
         $('#code').value = '8888';
         toast('已填入演示账号，点击登录即可');
@@ -189,12 +186,12 @@
               '<button type="button" class="demo-role" data-acc="' + esc(d.account) + '">' +
               '<b>' + esc(d.role) + '</b><span>' + esc(d.name) + ' · ' + esc(d.org || d.account) + '</span>' +
               '</button>').join('') +
-            '<p class="tiny muted">更多名册账号可直接输入学号 / 工号登录，初始密码 123456</p>';
+            '<p class="tiny muted">更多名册账号可直接输入学号 / 工号登录；旧账号初始密码为 123456，新注册密码至少 8 位</p>';
           $$('[data-acc]', roleBox).forEach((btn) => btn.addEventListener('click', async () => {
             btn.disabled = true;
             try {
               const result = await Api.post('/auth/login', { account: btn.dataset.acc, password: '123456' });
-              App.login(result.user);
+              App.login(result);
               toast('已以 ' + (result.user.role || '') + ' 身份登录');
             } catch (e) {
               toast(e.message);
@@ -349,7 +346,7 @@
         try {
           if (state.mode === 'login') {
             const result = await Api.post('/auth/login', data);
-            App.login(result.user);
+            App.login(result);
             toast('登录成功，欢迎回来');
           } else if (state.mode === 'register') {
             const regBody = {
@@ -396,3 +393,4 @@
     }
   };
 })();
+

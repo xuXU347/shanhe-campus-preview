@@ -123,15 +123,23 @@
       '<rect width="' + N + '" height="' + N + '" fill="#fff"/><g fill="#12222a">' + cells + '</g></svg>';
   };
 
+  /** 演示时钟：与后端 DEMO_YEAR_OFFSET 保持一致，业务年份一律 2035 年以后。 */
+  window.DEMO_YEAR_OFFSET = 13;
+  window.demoNow = function () {
+    const d = new Date();
+    d.setFullYear(d.getFullYear() + window.DEMO_YEAR_OFFSET);
+    return d;
+  };
+
   window.formatClock = function (date) {
-    const d = date || new Date();
+    const d = date || window.demoNow();
     const p = (n) => String(n).padStart(2, '0');
     return d.getFullYear() + '/' + p(d.getMonth() + 1) + '/' + p(d.getDate()) + '  ' +
       p(d.getHours()) + ' : ' + p(d.getMinutes()) + ' : ' + p(d.getSeconds());
   };
 
   window.weekdayCN = function (date) {
-    return ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六'][(date || new Date()).getDay()];
+    return ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六'][(date || window.demoNow()).getDay()];
   };
 
   window.debounce = function (fn, wait) {

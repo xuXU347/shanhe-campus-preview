@@ -6,6 +6,57 @@
   const IMG_V = '20261211c';
   const imgUrl = (u) => esc(u) + (!u || u.indexOf('?') >= 0 ? '' : '?v=' + IMG_V);
 
+  /* 二级学院院徽：印章式圆形，纯样式绘制，不使用照片 */
+  const sealHtml = (c, big) =>
+    '<span class="seal' + (big ? ' seal-lg' : '') + '">' +
+    '<i class="seal-top">山河大学</i>' +
+    '<b>' + esc(c.badge || (c.name || '').slice(0, 2)) + '</b>' +
+    '<i class="seal-foot">二级学院</i>' +
+    '</span>';
+
+  /* ------------------------------------------------------------------ 站点页脚 */
+  /* 地址、电话、邮箱、备案等全部来自 /api/site，后台「站点信息」改完即时生效 */
+  function siteFooter(site) {
+    if (!site || !site.name) return '';
+    const groups = (site.groups || []).map((g) =>
+      '<div class="sf-col"><h4>' + esc(g.title || '') + '</h4>' +
+      (g.links || []).map((l) =>
+        '<a href="' + esc(l.path || '#/home') + '">' + esc(l.name || '') + '</a>').join('') +
+      '</div>').join('');
+    const campuses = (site.campuses || []).map((c) =>
+      '<p><em>' + esc(c.name || '校区') + '：</em>' + esc(c.address || '') +
+      (c.zip ? '<span class="sf-zip">邮政编码：' + esc(c.zip) + '</span>' : '') + '</p>').join('');
+    const socials = (site.socials || []).map((s) =>
+      '<a class="sf-social" href="' + esc(s.path || '#/notice') + '" title="' + esc(s.name || '') + '">' +
+      esc((s.name || '').slice(0, 1)) + '</a>').join('');
+    const contact = [
+      site.phone ? '<p><em>电话：</em>' + esc(site.phone) + '</p>' : '',
+      site.fax ? '<p><em>传真：</em>' + esc(site.fax) + '</p>' : '',
+      site.admission ? '<p><em>招生热线：</em>' + esc(site.admission) + '</p>' : '',
+      site.email ? '<p><em>邮箱：</em><a class="sf-mail" href="mailto:' + esc(site.email) + '">' + esc(site.email) + '</a></p>' : ''
+    ].join('');
+    const bar = [
+      site.copyright ? '<span>' + esc(site.copyright) + '</span>' : '',
+      site.icp ? '<span>' + esc(site.icp) + '</span>' : '',
+      site.police ? '<span>' + esc(site.police) + '</span>' : ''
+    ].join('');
+    return '<footer class="site-foot">' +
+      '<div class="sf-main">' +
+      '<div class="sf-links">' + groups + '</div>' +
+      '<div class="sf-brand">' +
+      '<span class="sf-seal"><img src="assets/logo.png" alt="' + esc(site.name) + '"></span>' +
+      '<strong>' + esc(site.name) + '</strong>' +
+      '<em>' + esc(site.enName || '') + '</em>' +
+      (site.slogan ? '<span class="sf-slogan">' + esc(site.slogan) + '</span>' : '') +
+      (site.founded ? '<span class="sf-founded">建校于 ' + esc(site.founded) + ' 年</span>' : '') +
+      (socials ? '<span class="sf-socials">' + socials + '</span>' : '') +
+      '</div>' +
+      '<div class="sf-contact">' + campuses + (contact ? '<div class="sf-phone">' + contact + '</div>' : '') + '</div>' +
+      '</div>' +
+      (bar ? '<div class="sf-bar">' + bar + '</div>' : '') +
+      '</footer>';
+  }
+
   /* ------------------------------------------------------------------ 首页 */
   window.Pages.home = {
     title: '首页',
@@ -16,6 +67,47 @@
       const banners = home.banners || [];
       const quicks = App.quicks();
       const activities = home.activities || [];
+      const d = home.dashboard;
+      const guest = !App.state.user;
+      // 游客态：不显示任何个人数据，只给登录引导 + 公开通知
+      let guestNoticeRows = '';
+      if (guest) {
+        try {
+          const list = (await Api.get('/notices')) || [];
+          guestNoticeRows = list.slice(0, 5).map((n) =>
+            '<a class="home-notice-row" href="#/notice/' + esc(n.id) + '"><span class="tag">' + esc(n.type || '通知') + '</span>' +
+            '<strong>' + esc(n.title) + '</strong><em>' + esc(n.date || '') + '</em></a>').join('');
+        } catch (e) { /* 公告取不到不影响首页 */ }
+      }
+      const guestHero = guest ? '<section class="home-hero guest">' +
+        '<div class="home-hero-copy"><span class="home-hero-date">山河大学 · 韶关校区</span>' +
+        '<h1>欢迎来到山河校园</h1>' +
+        '<p>当前为访客浏览模式，可查看首页、通知公告与二级学院资讯；个人课表、校园卡、缴费等功能登录后使用。</p></div>' +
+        '<div class="home-hero-actions"><a class="btn btn-sm" href="#/login">登录 / 注册</a>' +
+        '<a class="btn btn-sm btn-ghost" href="#/notice">通知公告</a></div></section>' : '';
+      const scheduleRows = d && d.todaySchedule ? d.todaySchedule.map((s) =>
+        '<div class="home-schedule-row"><b>' + esc(s.period) + '</b>' +
+        '<span><strong>' + esc(s.name) + '</strong><em>' + esc(s.room || '') + '</em></span></div>').join('') : '';
+      const noticeRows = d && d.latestNotices ? d.latestNotices.map((n) =>
+        '<a class="home-notice-row" href="#/notice/' + esc(n.id) + '"><span class="tag">' + esc(n.type || '通知') + '</span>' +
+        '<strong>' + esc(n.title) + '</strong><em>' + esc(n.date || '') + '</em></a>').join('') : '';
+      const dashboardHtml = d ? '<section class="home-hero">' +
+        '<div class="home-hero-copy"><span class="home-hero-date">' + esc(d.dateText) + '</span>' +
+        '<h1>' + esc(d.greeting) + '，' + esc(d.name) + '</h1>' +
+        '<p>' + esc(d.role) + (d.org ? ' · ' + esc(d.org) : '') + '</p></div>' +
+        '<div class="home-hero-actions"><a class="btn btn-sm" href="#/service">缴费服务</a>' +
+        '<a class="btn btn-sm btn-ghost" href="#/timetable">我的课表</a></div></section>' +
+        '<section class="home-stat-grid">' +
+        '<a class="home-stat" href="#/card"><span>校园卡余额</span><b>¥ ' + Number(d.cardBalance || 0).toFixed(2) + '</b><em>' + esc(d.cardStatus || '正常') + '</em></a>' +
+        '<a class="home-stat" href="#/service"><span>待缴费用</span><b>¥ ' + Number(d.pendingFeeAmount || 0).toFixed(2) + '</b><em>' + esc(d.pendingFeeCount || 0) + ' 笔账单</em></a>' +
+        '<a class="home-stat" href="#/card"><span>本月消费</span><b>¥ ' + Number(d.monthCost || 0).toFixed(2) + '</b><em>校园卡累计</em></a>' +
+        (Number(d.pendingApprovals || 0) > 0 ? '<a class="home-stat alert" href="#/admin"><span>待我审批</span><b>' + esc(d.pendingApprovals) + '</b><em>学生事务</em></a>' : '') +
+        '</section>' : '';
+      const homePanels = d ? '<div class="home-panels">' +
+        '<section class="home-panel"><div class="home-panel-head"><h2>今日课程</h2><a class="more" href="#/timetable">课表 ›</a></div>' +
+        (scheduleRows || '<p class="empty">今天暂无课程安排</p>') + '</section>' +
+        '<section class="home-panel"><div class="home-panel-head"><h2>最新通知</h2><a class="more" href="#/notice">全部 ›</a></div>' +
+        (noticeRows || '<p class="empty">暂无新通知</p>') + '</section></div>' : '';
 
       const slides = banners.map((b) =>
         '<div class="banner-slide">' +
@@ -41,6 +133,22 @@
         '    <p>' + esc(a.desc) + '</p>' +
         '  </div>' +
         '</a>').join('');
+
+      // 二级学院分类入口：先看院徽，再点进学院看该院的新闻与通知公告
+      let collegeStrip = '';
+      try {
+        const col = await Api.get('/colleges');
+        const items = (col.colleges || []).map((c) =>
+          '<a class="college-chip" href="#/colleges/' + encodeURIComponent(c.name) + '">' +
+          sealHtml(c) +
+          '<span class="cc-name">' + esc(c.name) + '</span>' +
+          '<span class="cc-meta">' + esc(c.noticeCount || 0) + ' 条资讯</span>' +
+          '</a>').join('');
+        if (items) {
+          collegeStrip = '<div class="section"><h2>二级学院</h2><a class="more" href="#/colleges">全部 ›</a></div>' +
+            '<div class="college-strip">' + items + '</div>';
+        }
+      } catch (e) { /* 学院数据取不到不影响首页其它板块 */ }
 
       // 教师首页置顶：教学工作台入口，不用再进个人中心找
       let teachBar = '';
@@ -78,14 +186,28 @@
         }
       }
 
-      return '' + teachBar + affairsBar +
+      const guestPanels = guest ? '<section class="home-panel home-panel-wide">' +
+        '<div class="home-panel-head"><h2>最新通知</h2><a class="more" href="#/notice">全部 ›</a></div>' +
+        (guestNoticeRows || '<p class="empty">暂无新通知</p>') + '</section>' : '';
+
+      // 页脚：校区地址 / 电话 / 邮箱 / 备案信息由后台填写
+      let footHtml = '';
+      try {
+        footHtml = siteFooter(await Api.get('/site'));
+      } catch (e) { /* 站点信息取不到不影响首页 */ }
+
+      return '' + teachBar + affairsBar + guestHero + dashboardHtml +
         '<section class="banner" id="banner">' +
         '  <div class="banner-track" id="banner-track">' + slides + '</div>' +
         '  <div class="banner-dots" id="banner-dots">' + dots + '</div>' +
         '</section>' +
         '<nav class="quick-grid">' + quickHtml + '</nav>' +
+        collegeStrip +
+        guestPanels +
+        homePanels +
         '<div class="section"><h2>校园活动</h2><a class="more" href="#/notice">查看全部 ›</a></div>' +
-        '<div class="activity-list">' + activityHtml + '</div>';
+        '<div class="activity-list">' + activityHtml + '</div>' +
+        footHtml;
     },
 
     mounted() {
@@ -140,7 +262,8 @@
     title: '通知',
     tab: 'notice',
     async render() {
-      const list = await Api.get('/notices');
+      const list = (await Api.get('/notices')).slice()
+        .sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
       const types = ['全部', '学院公告', '通知公告', '活动通知', '校园新闻'];
       const filtered = noticeFilter === '全部' ? list : list.filter((n) => n.type === noticeFilter);
 
@@ -157,7 +280,8 @@
         '  </div>' +
         '</a>').join('');
 
-      return '<div class="notice-tabs">' + tabs + '</div>' +
+      return '<div class="notice-jump"><a class="college-jump" href="#/colleges">按二级学院查看 ›</a></div>' +
+        '<div class="notice-tabs">' + tabs + '</div>' +
         '<div class="notice-list">' + (items || '<p class="empty">暂无相关通知</p>') + '</div>';
     },
 
@@ -191,6 +315,100 @@
         '  <img class="cover" src="' + imgUrl(item.image) + '" alt="">' +
         paragraphs +
         '</article>';
+    }
+  };
+
+  /* ------------------------------------------------------- 二级学院 */
+  window.Pages.colleges = {
+    title: '二级学院',
+    tab: 'notice',
+    async render() {
+      let list = [];
+      try {
+        list = (await Api.get('/colleges')).colleges || [];
+      } catch (e) {
+        return '<p class="empty">学院信息加载失败，请稍后重试</p>';
+      }
+      const cards = list.map((c) =>
+        '<a class="college-card" href="#/colleges/' + encodeURIComponent(c.name) + '">' +
+        '  <div class="cc-head">' + sealHtml(c) +
+        '    <div class="cc-title"><h3>' + esc(c.name) + '</h3>' +
+        '      <p>' + esc(c.intro || '') + '</p></div>' +
+        '  </div>' +
+        '  <div class="cc-stats">' +
+        '    <span><b>' + esc(c.teacherCount || 0) + '</b>教师</span>' +
+        '    <span><b>' + esc(c.staffCount || 0) + '</b>职工</span>' +
+        '    <span><b>' + esc(c.noticeCount || 0) + '</b>院系资讯</span>' +
+        '  </div>' +
+        ((c.majors || []).length ? '<div class="cc-majors">' +
+          c.majors.slice(0, 3).map((m) => '<em>' + esc(m) + '</em>').join('') + '</div>' : '') +
+        '</a>').join('');
+      return '<section class="college-hero"><h1>二级学院</h1>' +
+        '<p>全校 ' + list.length + ' 个二级学院，点击院徽进入学院主页，查看学院简介、专业设置与本院的新闻、通知公告。</p></section>' +
+        '<div class="college-grid">' + (cards || '<p class="empty">暂无学院信息</p>') + '</div>';
+    }
+  };
+
+  let collegeFilter = '全部';
+
+  window.Pages.collegeDetail = {
+    title: '学院主页',
+    tab: 'notice',
+    back: true,
+    parent: '/colleges',
+    async render(params) {
+      let data;
+      try {
+        data = await Api.get('/colleges/' + encodeURIComponent(params.name), false);
+      } catch (e) {
+        return '<p class="empty">该学院不存在或已下线</p>';
+      }
+      if (App.state.collegeName !== params.name) {
+        collegeFilter = '全部';
+        App.state.collegeName = params.name;
+      }
+      const c = data.college || {};
+      const notices = data.notices || [];
+      const types = ['全部', '校园新闻', '通知公告', '学院公告', '活动通知'];
+      const filtered = collegeFilter === '全部' ? notices : notices.filter((n) => n.type === collegeFilter);
+      const tabs = types.map((t) =>
+        '<button type="button" class="chip' + (t === collegeFilter ? ' on' : '') + '" data-type="' + esc(t) + '">' + esc(t) + '</button>').join('');
+      const items = filtered.map((n) =>
+        '<a class="notice-item" href="#/notice/' + esc(n.id) + '">' +
+        '  <img class="thumb" src="' + imgUrl(n.image) + '" alt="" loading="lazy">' +
+        '  <div class="body"><h3>' + esc(n.title) + '</h3>' +
+        '    <p>' + esc(n.summary) + '</p>' +
+        '    <div class="meta"><span class="tag">' + esc(n.type) + '</span><span>' + esc(n.date) + '</span></div>' +
+        '  </div>' +
+        '</a>').join('');
+      const facts = [
+        c.dean ? '<span><em>院长</em>' + esc(c.dean) + (c.deanTitle ? ' ' + esc(c.deanTitle) : '') + '</span>' : '',
+        c.founded ? '<span><em>成立</em>' + esc(c.founded) + ' 年</span>' : '',
+        c.office ? '<span><em>办公</em>' + esc(c.office) + '</span>' : '',
+        c.phone ? '<span><em>电话</em>' + esc(c.phone) + '</span>' : ''
+      ].filter(Boolean).join('');
+      const majors = (c.majors || []).length ? '<div class="cd-majors">' +
+        c.majors.map((m) => '<em>' + esc(m) + '</em>').join('') + '</div>' : '';
+      const highlights = (c.highlights || []).length ? '<ul class="cd-highlights">' +
+        c.highlights.map((h) => '<li>' + esc(h) + '</li>').join('') + '</ul>' : '';
+
+      return '<section class="college-detail-head">' + sealHtml(c, true) +
+        '<div class="cd-copy"><h1>' + esc(c.name) + '</h1>' +
+        '<p>' + esc(c.intro || '') + '</p>' +
+        '<div class="cd-meta">' + facts + '</div></div></section>' +
+        majors + highlights +
+        '<div class="section"><h2>学院资讯</h2><span class="more">共 ' + notices.length + ' 条</span></div>' +
+        '<div class="notice-tabs">' + tabs + '</div>' +
+        '<div class="notice-list">' + (items || '<p class="empty">该学院暂无相关资讯</p>') + '</div>';
+    },
+
+    mounted() {
+      $$('.notice-tabs .chip').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          collegeFilter = btn.dataset.type;
+          App.refresh();
+        });
+      });
     }
   };
 

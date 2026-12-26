@@ -17,6 +17,8 @@
     { key: 'govPeople', label: '人员录入', perm: '*', special: 'govPeople' },
     { key: 'govFee', label: '缴费项目', perm: '*', special: 'govFee' },
     { key: 'govAttendance', label: '考勤统计', perm: '*', special: 'govAttendance' },
+    { key: 'govDevice', label: '设备管理', perm: '*', special: 'govDevice' },
+    { key: 'govSite', label: '站点信息', perm: '*', special: 'govSite' },
     { key: 'govPayroll', label: '薪资核算', perm: '*', special: 'govPayroll' },
     { key: 'govEval', label: '师生评价', perm: '*', special: 'govEval' },
     { key: 'govGpa', label: '绩点学分', perm: '*', special: 'govGpa' },
@@ -49,7 +51,7 @@
   let adminStamp = '';      // 最近一次拉取后台数据的时间
 
   function curMonth() {
-    const d = new Date();
+    const d = demoNow();
     return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
   }
 
@@ -59,7 +61,7 @@
     return s.slice(0, 4) + '**********' + s.slice(-4);
   }
 
-  const WIDE_TABS = ['library', 'govAttendance', 'govPayroll', 'govEval', 'govGpa', 'govFee', 'govPeople', 'govChat', 'govCourse', 'govJob', 'govOnline', 'govCert'];
+  const WIDE_TABS = ['library', 'govAttendance', 'govPayroll', 'govEval', 'govGpa', 'govFee', 'govPeople', 'govChat', 'govCourse', 'govJob', 'govOnline', 'govCert', 'govDevice', 'govSite'];
   function wideTab(key) { return WIDE_TABS.indexOf(key) >= 0; }
 
   function feeUrl() {
@@ -94,7 +96,7 @@
   }
 
   function todayStr() {
-    const d = new Date();
+    const d = demoNow();
     return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
   }
 
@@ -198,6 +200,54 @@
       '<div class="lib-card"><h3>学生偏好的书籍类型</h3>' + (tagRows || '<p class="empty">暂无数据</p>') + '</div>' +
       '<div class="lib-card"><h3>每本书被借次数</h3>' +
       '  <div class="tbl-wrap"><table class="lib-table"><thead><tr><th>书名</th><th>类型</th><th class="num">被借次数</th><th class="num">可借</th><th>状态</th><th>操作</th></tr></thead><tbody>' + (bookRows || '<tr><td colspan="6">暂无图书</td></tr>') + '</tbody></table></div></div>';
+  }
+
+  /* 签到率图表：近 N 天学生 / 教职工出席率柱状图 + 各学院签到率横条 */
+  function attRateChart(rate) {
+    if (!rate || !rate.days || !rate.days.length) {
+      return '<div class="chart-card"><h3>签到率图表</h3><p class="roster-empty">暂无足够的签到数据，签到几条后这里会自动出图</p></div>';
+    }
+    const days = rate.days;
+    const w = Math.max(days.length * 68, 330);
+    const h = 176;
+    const padL = 34;
+    const padR = 12;
+    const top = 14;
+    const base = h - 34;
+    const step = (w - padL - padR) / days.length;
+    const bw = Math.min(18, Math.max(9, step / 4));
+    const y = (v) => base - (Math.max(0, Math.min(100, v)) / 100) * (base - top);
+    const grid = [0, 25, 50, 75, 100].map((v) =>
+      '<line x1="' + padL + '" y1="' + y(v) + '" x2="' + (w - padR) + '" y2="' + y(v) + '" stroke="#EDF4F6" stroke-width="1"/>' +
+      '<text x="' + (padL - 6) + '" y="' + (y(v) + 3.5) + '" font-size="9" fill="#9bb0b6" text-anchor="end">' + v + '</text>').join('');
+    const bars = days.map((d, i) => {
+      const x0 = padL + i * step;
+      const rest = Number(d.studentRate) === 0 && Number(d.staffRate) === 0;
+      const sH = base - y(d.studentRate);
+      const tH = base - y(d.staffRate);
+      const cx = x0 + step / 2;
+      return (rest
+        ? '<text x="' + cx + '" y="' + (base - 6) + '" font-size="9" fill="#b9c9cd" text-anchor="middle">休息</text>'
+        : '<rect x="' + (cx - bw - 2) + '" y="' + y(d.studentRate) + '" width="' + bw + '" height="' + sH + '" rx="3" fill="#169BD5"/>' +
+          '<rect x="' + (cx + 2) + '" y="' + y(d.staffRate) + '" width="' + bw + '" height="' + tH + '" rx="3" fill="#4FC3B8"/>') +
+        '<text x="' + cx + '" y="' + (base + 13) + '" font-size="9" fill="#8ba0a5" text-anchor="middle">' + esc(d.label || d.date) + '</text>' +
+        '<text x="' + cx + '" y="' + (base + 25) + '" font-size="9" fill="#b0c2c7" text-anchor="middle">' + esc(d.week || '') + '</text>';
+    }).join('');
+    const colleges = (rate.colleges || []).map((c) =>
+      '<div class="college-bar"><span>' + esc(c.name) + '</span>' +
+      '<span class="track"><i style="width:' + Math.max(2, Math.min(100, Number(c.rate) || 0)) + '%"></i></span>' +
+      '<b>' + (Number(c.rate) || 0) + '%</b></div>').join('');
+    const sm = rate.summary || {};
+    return '<div class="chart-card">' +
+      '<div class="chart-head"><h3>近 ' + days.length + ' 天签到率</h3>' +
+      '<em>统计基准日 ' + esc(rate.refDate || '') + '</em></div>' +
+      '<div class="chart-legend"><span><i style="background:#169BD5"></i>学生上课签到 ' + (sm.todayStudentRate || 0) + '%</span>' +
+      '<span><i style="background:#4FC3B8"></i>教职工上下班 ' + (sm.todayStaffRate || 0) + '%</span>' +
+      '<span>平均到课率 ' + (sm.avgStudentRate || 0) + '% · 平均出勤率 ' + (sm.avgStaffRate || 0) + '%</span></div>' +
+      '<div class="chart-scroll"><svg class="chart-svg" viewBox="0 0 ' + w + ' ' + h + '" width="' + w + '" height="' + h + '" role="img" aria-label="近几日签到率柱状图">' +
+      grid + bars + '</svg></div></div>' +
+      '<div class="chart-card"><div class="chart-head"><h3>各二级学院签到率</h3><em>去重人次 / 应到人数</em></div>' +
+      '<div class="college-bars">' + (colleges || '<p class="roster-empty">暂无学院维度数据</p>') + '</div></div>';
   }
 
   function govPanel(special) {
@@ -452,7 +502,8 @@
         '<th class="num">签到任务</th><th class="num">已签到</th><th class="num">迟到</th><th class="num">缺勤</th><th class="num">到课率</th>' +
         '</tr></thead><tbody>' + (saRows || '<tr><td colspan="7">本月暂无学生签到数据</td></tr>') + '</tbody></table></div>' +
         '<p class="gov-note">学生统计只看课堂签到（由任课教师发起），与下方教职工上下班打卡分开统计，不混在同一个列表里。</p></div>';
-      return '<div class="lib-card"><h3>教职工上下班考勤统计（' + esc(month) + '）</h3>' +
+      return attRateChart(g.attendanceRate) +
+        '<div class="lib-card"><h3>教职工上下班考勤统计（' + esc(month) + '）</h3>' +
         '<div class="gov-form">' +
         '  <div class="field"><label>统计月份</label><input class="input" type="month" id="ga-month" value="' + esc(month) + '"></div>' +
         '  <div class="field"><label>下载台账</label>' +
@@ -587,14 +638,14 @@
       return '<div class="lib-card"><h3>发起师生评价</h3>' +
         '<div class="edit-form">' +
         '  <div class="field-row">' +
-        '    <div class="field"><label>评价任务名称</label><input class="input" id="ge-title" placeholder="例如：2026-2027学年第一学期教师教学评价"></div>' +
+        '    <div class="field"><label>评价任务名称</label><input class="input" id="ge-title" placeholder="例如：2039-2040学年第一学期教师教学评价"></div>' +
         '    <div class="field"><label>评价对象</label><select class="input" id="ge-target">' +
         '      <option value="教师">教师（学生评教师，' + teachers + ' 人）</option>' +
         '      <option value="学生">学生（教师评学生，' + students + ' 人）</option>' +
         '    </select></div>' +
         '  </div>' +
         '  <div class="field-row">' +
-        '    <div class="field"><label>学期</label><input class="input" id="ge-term" value="2026-2027学年第一学期"></div>' +
+        '    <div class="field"><label>学期</label><input class="input" id="ge-term" value="2039-2040学年第一学期"></div>' +
         '    <div class="field"><label>截止日期</label><input class="input" type="date" id="ge-deadline" value="' + todayStr() + '"></div>' +
         '  </div>' +
         '  <div class="field"><label>说明</label><input class="input" id="ge-note" placeholder="例如：请全体学生于本学期结束前完成评价"></div>' +
@@ -776,7 +827,7 @@
       const list = (g.notices || []).slice().sort((x, y) => String(y.date || '').localeCompare(String(x.date || '')));
       const rows = list.slice(0, 14).map((n) =>
         '<tr><td>' + esc(n.title) + (n.summary ? '<br><span class="tiny muted">' + esc(n.summary) + '</span>' : '') + '</td>' +
-        '<td class="nw">' + esc(n.type) + '</td><td class="nw">' + esc(n.date) + '</td>' +
+        '<td class="nw">' + esc(n.type) + '</td><td class="nw">' + esc(n.college || '全校') + '</td><td class="nw">' + esc(n.date) + '</td>' +
         '<td class="nw"><button class="btn btn-sm btn-danger" type="button" data-gn-del="' + esc(n.id) + '">删除</button></td></tr>').join('');
       return '<div class="lib-card"><h3>发布通知 / 公告</h3>' +
         '<div class="edit-form">' +
@@ -786,7 +837,12 @@
         '    </select></div>' +
         '    <div class="field"><label>发布日期</label><input class="input" id="gn-date" type="date" value="' + todayStr() + '"></div>' +
         '  </div>' +
-        '  <div class="field"><label>标题</label><input class="input" id="gn-title" placeholder="例如：关于开展 2026 年春季学期学费缴纳工作的通知"></div>' +
+        '  <div class="field"><label>归属二级学院（可选，用于学院主页聚合）</label><select class="input" id="gn-college">' +
+        '<option value="">全校 / 不属于二级学院</option>' +
+        ['计算机二级学院', '机电工程学院', '经济管理学院', '马克思主义学院', '教育学院']
+          .map((c) => '<option value="' + c + '">' + c + '</option>').join('') +
+        '  </select></div>' +
+        '  <div class="field"><label>标题</label><input class="input" id="gn-title" placeholder="例如：关于开展 2039 年春季学期学费缴纳工作的通知"></div>' +
         '  <div class="field-row">' +
         '    <div class="field"><label>封面图</label><select class="input" id="gn-cover">' +
         covers.map((c) => '<option value="assets/notices/' + c + '.jpg">校园风景封面 ' + c.slice(1) + '</option>').join('') +
@@ -798,8 +854,8 @@
         '  <span class="tiny muted">发布后立即出现在学生 / 教师首页的「通知」列表与详情页</span></div>' +
         '</div></div>' +
         '<div class="lib-card"><h3>最近发布（' + list.length + '）</h3>' +
-        '<div class="tbl-wrap"><table class="lib-table"><thead><tr><th>标题</th><th>类型</th><th>日期</th><th>操作</th></tr></thead><tbody>' +
-        (rows || '<tr><td colspan="4">暂无通知</td></tr>') + '</tbody></table></div></div>';
+        '<div class="tbl-wrap"><table class="lib-table"><thead><tr><th>标题</th><th>类型</th><th>学院</th><th>日期</th><th>操作</th></tr></thead><tbody>' +
+        (rows || '<tr><td colspan="5">暂无通知</td></tr>') + '</tbody></table></div></div>';
     }
     if (special === 'govJobForm') {
       const jobs = g.jobs || [];
@@ -908,7 +964,7 @@ if (special === 'govFee') {
         '  </optgroup><optgroup label="生活类（学生 / 教职工）">' +
         ['住宿费', '上网费', '水电费', '空调费', '热水费', '体检费'].map((t) => '<option>' + t + '</option>').join('') +
         '  </optgroup></select></div>' +
-        '    <div class="field"><label>项目名称</label><input class="input" id="gf-item" placeholder="例如：2026-2027学年第一学期学费"></div>' +
+        '    <div class="field"><label>项目名称</label><input class="input" id="gf-item" placeholder="例如：2039-2040学年第一学期学费"></div>' +
         '  </div>' +
         '  <div class="field-row">' +
         '    <div class="field"><label>金额（元）</label><input class="input" id="gf-amount" placeholder="例如：5800"></div>' +
@@ -963,8 +1019,43 @@ if (special === 'govFee') {
     const statusSel = (kind, p, options) =>
       '<select class="input gp-status" data-gp-status="' + esc(p.account) + '" data-gp-kind="' + kind + '">' +
       options.map((o) => '<option' + (o === (p.status || '') ? ' selected' : '') + '>' + esc(o) + '</option>').join('') + '</select>';
+    // 分类维度：学院 / 专业 / 班级 / 职位 / 工种，全部从现有名册里聚合，避免手写维护
+    const uniq = (arr) => {
+      const seen = {};
+      const out = [];
+      arr.forEach((v) => {
+        const k = String(v || '').trim();
+        if (k && k !== '—' && !seen[k]) { seen[k] = 1; out.push(k); }
+      });
+      return out.sort((a, b) => a.localeCompare(b, 'zh'));
+    };
+    const collegeOpts = uniq([].concat(
+      (people.students || []).map((x) => x.college),
+      (people.teachers || []).map((x) => x.college),
+      (people.staff || []).map((x) => x.college || x.org)
+    ));
+    const majorOpts = uniq((people.students || []).map((x) => x.major));
+    const classOpts = uniq((people.students || []).map((x) => x.className));
+    const titleOpts = uniq([].concat(
+      (people.teachers || []).map((x) => x.title),
+      (people.staff || []).map((x) => x.title),
+      (people.staff || []).map((x) => x.position)
+    ));
+    const statusOpts = uniq([].concat(
+      (people.students || []).map((x) => x.status),
+      (people.teachers || []).map((x) => x.status),
+      (people.staff || []).map((x) => x.status)
+    ));
+    const opt = (list) => list.map((v) => '<option value="' + esc(v) + '">' + esc(v) + '</option>').join('');
+    const adjustBtn = (kind, p2) =>
+      '<button class="btn btn-sm btn-ghost" type="button" data-gp-adjust="' + esc(p2.account) + '" data-gp-kind="' + kind + '">调整归属</button> ';
+    const rowAttr = (kind, p2) =>
+      ' data-gp-row="1" data-kind="' + kind + '" data-college="' + esc(p2.college || p2.org || '') + '"' +
+      ' data-major="' + esc(p2.major || '') + '" data-class="' + esc(p2.className || '') + '"' +
+      ' data-title="' + esc(p2.title || p2.position || '') + '" data-status="' + esc(p2.status || '') + '"' +
+      ' data-key="' + esc([p2.name, p2.account, p2.idCard, p2.phone, p2.major, p2.className, p2.college, p2.org].filter(Boolean).join(' ')) + '"';
     const sRows = (people.students || []).map((s) =>
-      '<tr><td class="nw">' + esc(s.account) + '</td>' +
+      '<tr' + rowAttr('students', s) + '><td class="nw">' + esc(s.account) + '</td>' +
       '<td class="nw">' + esc(s.name) + '</td>' +
       '<td class="nw">' + esc(s.gender || '—') + '</td>' +
       '<td class="nw">' + esc(String(s.idCard || '').replace(/[^0-9Xx]/g, '').toUpperCase() || '未登记') + '</td>' +
@@ -976,25 +1067,25 @@ if (special === 'govFee') {
       '<td class="nw">' + esc(s.dorm || '—') + '</td>' +
       '<td class="nw">' + esc(s.origin || '—') + '</td>' +
       '<td class="nw">' + statusSel('students', s, ['已录取', '在籍', '休学', '毕业']) + '</td>' +
-      '<td class="nw">' + delBtn('students', s) + '</td></tr>').join('');
+      '<td class="nw">' + adjustBtn('students', s) + delBtn('students', s) + '</td></tr>').join('');
     const tRows = (people.teachers || []).map((t) =>
-      '<tr><td class="nw">' + esc(t.account) + '</td><td class="nw">' + esc(t.name) + '</td>' +
+      '<tr' + rowAttr('teachers', t) + '><td class="nw">' + esc(t.account) + '</td><td class="nw">' + esc(t.name) + '</td>' +
       '<td class="nw">' + esc(t.gender || '—') + '</td>' +
       '<td class="nw">' + esc(String(t.idCard || '').replace(/[^0-9Xx]/g, '').toUpperCase() || '未登记') + '</td>' +
       '<td class="nw">' + esc(t.phone || '—') + '</td>' +
       '<td>' + esc(t.college || '—') + '</td><td>' + esc(t.title || '—') + '</td>' +
       '<td class="nw">' + esc(t.onboardDate || '—') + '</td>' +
       '<td class="nw">' + statusSel('teachers', t, ['在编', '已离职']) + '</td>' +
-      '<td class="nw">' + delBtn('teachers', t) + '</td></tr>').join('');
+      '<td class="nw">' + adjustBtn('teachers', t) + delBtn('teachers', t) + '</td></tr>').join('');
     const fRows = (people.staff || []).map((t) =>
-      '<tr><td class="nw">' + esc(t.account) + '</td><td class="nw">' + esc(t.name) + '</td>' +
+      '<tr' + rowAttr('staff', t) + '><td class="nw">' + esc(t.account) + '</td><td class="nw">' + esc(t.name) + '</td>' +
       '<td class="nw">' + esc(t.gender || '—') + '</td>' +
       '<td class="nw">' + esc(String(t.idCard || '').replace(/[^0-9Xx]/g, '').toUpperCase() || '未登记') + '</td>' +
       '<td class="nw">' + esc(t.phone || '—') + '</td>' +
       '<td>' + esc(t.org || '—') + '</td><td>' + esc(t.title || '—') + '</td>' +
       '<td class="nw">' + esc(t.onboardDate || '—') + '</td>' +
       '<td class="nw">' + statusSel('staff', t, ['在职', '已离职']) + '</td>' +
-      '<td class="nw">' + delBtn('staff', t) + '</td></tr>').join('');
+      '<td class="nw">' + adjustBtn('staff', t) + delBtn('staff', t) + '</td></tr>').join('');
     const resignRows = resigns.map((r) =>
       '<div class="ck-row"><div class="who"><b>' + esc(r.name || r.account) + ' · ' + esc(r.role || '') + '</b>' +
       '<span>' + esc(r.org || '') + ' · ' + esc(r.reason || '') + ' · ' + esc(r.at || '') + '</span></div>' +
@@ -1022,7 +1113,7 @@ if (special === 'govFee') {
       '  </div>' +
       '  <div class="field-row">' +
       '    <div class="field"><label>班级（学生）</label><input class="input" id="gp-new-class" placeholder="如 40级IT9班"></div>' +
-      '    <div class="field"><label>年级（学生）</label><input class="input" id="gp-new-grade" placeholder="如 2024级"></div>' +
+      '    <div class="field"><label>年级（学生）</label><input class="input" id="gp-new-grade" placeholder="如 2037级"></div>' +
       '  </div>' +
       '  <div class="field-row">' +
       '    <div class="field"><label>专业（学生）</label><input class="input" id="gp-new-major" placeholder="如 计算机应用技术"></div>' +
@@ -1048,6 +1139,18 @@ if (special === 'govFee') {
       '</div>' +
       '<p class="tiny muted">表头可写：学号 / 工号、姓名、身份证号、性别、班级、年级、专业、学院、部门、电话、宿舍、生源地、状态；学生必须带 18 位身份证号，缺号或位数不对的行不会录入。</p>' +
       '<div id="gp-result"></div></div>' +
+      '<div class="lib-card"><h3>人员检索与分类</h3>' +
+      '<div class="roster-filters">' +
+      '  <select class="input" id="gp-f-kind"><option value="">全部类别</option><option value="students">学生</option><option value="teachers">教师</option><option value="staff">职工</option></select>' +
+      '  <select class="input" id="gp-f-college"><option value="">全部学院 / 部门</option>' + opt(collegeOpts) + '</select>' +
+      '  <select class="input" id="gp-f-major"><option value="">全部专业</option>' + opt(majorOpts) + '</select>' +
+      '  <select class="input" id="gp-f-class"><option value="">全部班级</option>' + opt(classOpts) + '</select>' +
+      '  <select class="input" id="gp-f-title"><option value="">全部职位 / 工种</option>' + opt(titleOpts) + '</select>' +
+      '  <select class="input" id="gp-f-status"><option value="">全部状态</option>' + opt(statusOpts) + '</select>' +
+      '  <input class="input" id="gp-f-key" placeholder="搜索姓名 / 学号 / 工号 / 身份证 / 电话">' +
+      '</div>' +
+      '<div class="roster-count" id="gp-f-count">共 ' + ((people.students || []).length + (people.teachers || []).length + (people.staff || []).length) + ' 人（学生 ' + (people.students || []).length + ' · 教师 ' + (people.teachers || []).length + ' · 职工 ' + (people.staff || []).length + '）</div>' +
+      '<div id="gp-adjust"></div></div>' +
       '<div class="lib-card"><h3>预录学生名册（' + (people.students || []).length + '）</h3>' +
       '<div class="tbl-wrap"><table class="lib-table gov-people-table"><thead><tr><th>学号</th><th>姓名</th><th>性别</th><th>身份证号</th><th>学院</th><th>专业</th><th>班级</th><th>年级</th><th>电话</th><th>宿舍</th><th>生源</th><th>状态</th><th>操作</th></tr></thead><tbody>' +
       (sRows || '<tr><td colspan="13">暂无学生</td></tr>') + '</tbody></table></div></div>' +
@@ -1096,12 +1199,275 @@ if (special === 'govFee') {
       '</div></div>';
   }
 
+  /* ------------------------------------------------------------------ 校园设备台账 */
+  const DEV_TYPE_ICON = { 洗衣机: '🧺', 吹风机: '💨', 热水机: '🚿', 饮水机: '💧' };
+
+  function devMoney(v) { return Number(v || 0).toFixed(2); }
+
+  function devStatusChip(d) {
+    const cls = d.status === '使用中' ? 'busy' : d.status === '维修中' ? 'repair' : (d.status === '离线' ? 'offline' : 'idle');
+    return '<span class="dev-status ' + cls + '">' + esc(d.status || '空闲') + '</span>';
+  }
+
+  function devWeekChart(week) {
+    const list = week || [];
+    if (!list.length) return '';
+    const W = Math.max(320, list.length * 54);
+    const H = 118;
+    const padB = 18;
+    const top = 10;
+    const max = Math.max(1, Math.max.apply(null, list.map((d) => Number(d.revenue) || 0)));
+    const gap = W / list.length;
+    let bars = '';
+    list.forEach((d, i) => {
+      const h = Math.round(((Number(d.revenue) || 0) / max) * (H - padB - top));
+      const x = Math.round(i * gap + gap * 0.26);
+      const w = Math.round(gap * 0.48);
+      bars += '<rect x="' + x + '" y="' + (H - padB - h) + '" width="' + w + '" height="' + Math.max(h, 2) + '" rx="4" fill="#169BD5"/>' +
+        '<text x="' + (x + w / 2) + '" y="' + (H - 5) + '" text-anchor="middle" font-size="9" fill="#8ba3a9">' + esc(d.label || '') + '</text>';
+    });
+    return '<div class="chart-scroll"><svg viewBox="0 0 ' + W + ' ' + H + '" width="' + W + '" height="' + H + '" class="chart-svg">' +
+      '<line x1="0" y1="' + (H - padB) + '" x2="' + W + '" y2="' + (H - padB) + '" stroke="#E7F1F3"/>' + bars + '</svg></div>';
+  }
+
+  function deviceAdminPanel(gov) {
+    const g = gov || {};
+    const wrap = g.devices || {};
+    const st = g.devStats || {};
+    const list = wrap.devices || [];
+    if (!list.length) {
+      return '<p class="empty">暂无设备台账，点下方「新增设备」开始录入</p>' +
+        '<div class="form-ops"><button class="btn" type="button" id="dev-add">新增设备</button></div>';
+    }
+    const rows = list.map((dev) =>
+      '<tr>' +
+      '<td data-label="设备"><b>' + (DEV_TYPE_ICON[dev.type] || '🔌') + ' ' + esc(dev.name) + '</b><br>' +
+      '<span class="tiny muted">' + esc(dev.code) + ' · ' + esc(dev.btId || '') + '</span></td>' +
+      '<td data-label="类型">' + esc(dev.type) + '</td>' +
+      '<td data-label="位置">' + esc(dev.place) + '</td>' +
+      '<td data-label="计价">' + esc(dev.priceLabel || '') + '</td>' +
+      '<td data-label="状态">' + devStatusChip(dev) + '</td>' +
+      '<td data-label="使用">' + (dev.totalUses || 0) + '</td>' +
+      '<td data-label="流水">¥ ' + devMoney(dev.revenue) + '</td>' +
+      '<td class="dev-ops" data-label="操作">' +
+      '<button type="button" class="btn btn-sm btn-ghost" data-dev-qr="' + esc(dev.id) + '">二维码</button>' +
+      '<button type="button" class="btn btn-sm btn-gray" data-dev-edit="' + esc(dev.id) + '">编辑</button>' +
+      '<button type="button" class="btn btn-sm" data-dev-maint="' + esc(dev.id) + '" data-act="' +
+      (dev.status === '维修中' || dev.status === '离线' ? '恢复' : '维修') + '">' +
+      (dev.status === '维修中' || dev.status === '离线' ? '恢复' : '报修') + '</button>' +
+      '<button type="button" class="btn btn-sm btn-ghost dev-del" data-dev-del="' + esc(dev.id) + '">删除</button>' +
+      '</td></tr>').join('');
+
+    const typeRows = (st.byType || []).map((t) => {
+      const maxUses = Math.max(1, Math.max.apply(null, (st.byType || []).map((x) => Number(x.uses) || 0)));
+      const pct = Math.round(((Number(t.uses) || 0) / maxUses) * 100);
+      return '<div class="st-row"><span class="st-name">' + (DEV_TYPE_ICON[t.type] || '') + ' ' + esc(t.type) + '</span>' +
+        '<span class="st-bar"><i style="width:' + pct + '%;background:#169BD5"></i></span>' +
+        '<span class="st-num">' + t.uses + ' 次 · ¥' + devMoney(t.revenue) + '</span></div>';
+    }).join('');
+
+    const recent = (st.recent || []).map((o) =>
+      '<tr><td data-label="设备">' + esc(o.deviceName) + '<br><span class="tiny muted">' + esc(o.place || '') + '</span></td>' +
+      '<td data-label="使用人">' + esc(o.userName || o.account) + '</td>' +
+      '<td data-label="方式">' + esc(o.modeText || '') + '</td>' +
+      '<td data-label="时长">' + (o.minutes || 0) + ' 分钟</td>' +
+      '<td data-label="金额">¥ ' + devMoney(o.amount) + '</td>' +
+      '<td data-label="时间">' + esc(o.endText || o.startText || '') + '</td>' +
+      '<td data-label="状态">' + esc(o.status || '') + '</td></tr>').join('');
+
+    return '' +
+      '<div class="stat-grid dev-stat-grid">' +
+      '<div class="stat-card"><p class="sv">' + (st.total || list.length) + '<small>台</small></p><p class="sl">设备总数</p><p class="se">空闲 ' + (st.idle || 0) + ' · 使用中 ' + (st.using || 0) + '</p></div>' +
+      '<div class="stat-card"><p class="sv">' + (st.repair || 0) + '<small>台</small></p><p class="sl">维修 / 离线</p><p class="se">离线 ' + (st.offline || 0) + ' 台</p></div>' +
+      '<div class="stat-card"><p class="sv">' + (st.todayOrders || 0) + '<small>单</small></p><p class="sl">今日使用</p><p class="se">收入 ¥' + devMoney(st.todayRevenue) + '</p></div>' +
+      '<div class="stat-card"><p class="sv">' + devMoney((st.byType || []).reduce((s, t) => s + Number(t.revenue || 0), 0)) + '<small>元</small></p><p class="sl">累计流水</p><p class="se">近 7 天按天统计见下方</p></div>' +
+      '</div>' +
+      '<div class="lib-card"><h3>近 7 天设备收入（元）</h3>' + devWeekChart(st.week) + '</div>' +
+      '<div class="lib-card"><h3>各类型使用情况</h3>' + (typeRows || '<p class="empty">暂无使用数据</p>') + '</div>' +
+      '<div class="lib-card"><div class="dev-lib-head"><h3>设备台账（' + list.length + '）</h3>' +
+      '<button class="btn btn-sm" type="button" id="dev-add">新增设备</button></div>' +
+      '<div class="tbl-wrap"><table class="lib-table gov-device-table"><thead><tr>' +
+      '<th>设备</th><th>类型</th><th>位置</th><th>计价</th><th>状态</th><th>使用</th><th>流水</th><th>操作</th>' +
+      '</tr></thead><tbody>' + rows + '</tbody></table></div>' +
+      '<p class="tiny muted" style="margin-top:8px">二维码为设备专属码（shanhe://device/设备编号），可打印张贴在机身；学生与教职工在「校园设备」页扫码或在蓝牙列表里连接后启动。</p>' +
+      '</div>' +
+      '<div class="lib-card"><h3>最近使用记录</h3>' +
+      '<div class="tbl-wrap"><table class="lib-table gov-device-table"><thead><tr><th>设备</th><th>使用人</th><th>方式</th><th>时长</th><th>金额</th><th>时间</th><th>状态</th></tr></thead>' +
+      '<tbody>' + (recent || '<tr><td colspan="7">暂无使用记录</td></tr>') + '</tbody></table></div></div>';
+  }
+
+  /* 新增 / 编辑设备：弹层表单，保存后由调用方刷新面板 */
+  async function deviceEditor(dev) {
+    const price = (dev && dev.price) || {};
+    const draft = {
+      id: dev ? dev.id : '',
+      name: dev ? dev.name : '',
+      type: dev ? dev.type : '洗衣机',
+      place: dev ? dev.place : '',
+      mode: price.mode || 'count',
+      amount: price.amount != null ? price.amount : 4,
+      minutes: price.minutes != null ? price.minutes : 45,
+      rate: price.rate != null ? price.rate : 0.4,
+      min: price.min != null ? price.min : 0.8,
+      cap: price.cap != null ? price.cap : 5
+    };
+    const field = (label, html) => '<div class="field"><label>' + label + '</label>' + html + '</div>';
+    const body = '<div class="dev-form">' +
+      field('设备名称', '<input class="input" id="dev-f-name" value="' + esc(draft.name) + '" placeholder="例如 5栋1层 01号洗衣机">') +
+      '<div class="field-row">' +
+      '<div class="field"><label>类型</label><select class="input" id="dev-f-type">' +
+      ['洗衣机', '吹风机', '热水机', '饮水机'].map((t) => '<option' + (t === draft.type ? ' selected' : '') + '>' + t + '</option>').join('') +
+      '</select></div>' +
+      field('安装位置', '<input class="input" id="dev-f-place" value="' + esc(draft.place) + '" placeholder="例如 5栋1层洗衣房">') +
+      '</div>' +
+      '<div class="field"><label>计价方式</label><select class="input" id="dev-f-mode">' +
+      '<option value="count"' + (draft.mode === 'count' ? ' selected' : '') + '>按次计费</option>' +
+      '<option value="time"' + (draft.mode === 'time' ? ' selected' : '') + '>按时长计费（元/分钟）</option>' +
+      '</select></div>' +
+      '<div id="dev-f-count-box"' + (draft.mode === 'count' ? '' : ' hidden') + '><div class="field-row">' +
+      field('每次价格（元）', '<input class="input" id="dev-f-amount" type="number" step="0.1" min="0.1" value="' + draft.amount + '">') +
+      field('含时长（分钟）', '<input class="input" id="dev-f-minutes" type="number" step="1" min="0" value="' + draft.minutes + '">') +
+      '</div></div>' +
+      '<div id="dev-f-time-box"' + (draft.mode === 'time' ? '' : ' hidden') + '>' +
+      '<div class="field-row three">' +
+      field('每分钟（元）', '<input class="input" id="dev-f-rate" type="number" step="0.1" min="0.1" value="' + draft.rate + '">') +
+      field('最低消费（元）', '<input class="input" id="dev-f-min" type="number" step="0.1" min="0" value="' + draft.min + '">') +
+      field('单次封顶（元）', '<input class="input" id="dev-f-cap" type="number" step="0.1" min="0" value="' + draft.cap + '">') +
+      '</div></div>' +
+      '<p class="tiny muted">设备编号与蓝牙编号由系统生成；价格调整只影响之后的使用，历史订单金额不变。</p>' +
+      '</div>';
+    const ok = await modal({
+      title: dev ? '编辑设备' : '新增设备',
+      body: body,
+      actions: [{ label: '取消', value: null, ghost: true }, { label: '保存', value: 'save' }],
+      onMount(box) {
+        const bind = (id, key, cast) => {
+          const el = box.querySelector('#' + id);
+          if (!el) return;
+          el.addEventListener('input', () => { draft[key] = cast ? cast(el.value) : el.value; });
+          el.addEventListener('change', () => { draft[key] = cast ? cast(el.value) : el.value; });
+        };
+        bind('dev-f-name', 'name');
+        bind('dev-f-place', 'place');
+        bind('dev-f-amount', 'amount', Number);
+        bind('dev-f-minutes', 'minutes', Number);
+        bind('dev-f-rate', 'rate', Number);
+        bind('dev-f-min', 'min', Number);
+        bind('dev-f-cap', 'cap', Number);
+        const typeSel = box.querySelector('#dev-f-type');
+        if (typeSel) typeSel.addEventListener('change', () => { draft.type = typeSel.value; });
+        const modeSel = box.querySelector('#dev-f-mode');
+        if (modeSel) {
+          const toggle = () => {
+            draft.mode = modeSel.value;
+            box.querySelector('#dev-f-count-box').hidden = modeSel.value === 'time';
+            box.querySelector('#dev-f-time-box').hidden = modeSel.value !== 'time';
+          };
+          modeSel.addEventListener('change', toggle);
+        }
+      }
+    });
+    if (ok !== 'save') return false;
+    const payload = {
+      id: draft.id,
+      name: draft.name,
+      type: draft.type,
+      place: draft.place,
+      mode: draft.mode,
+      amount: Number(draft.amount),
+      minutes: Number(draft.minutes),
+      rate: Number(draft.rate),
+      min: Number(draft.min),
+      cap: Number(draft.cap)
+    };
+    try {
+      const res = await Api.post('/devices/save', payload);
+      return res;
+    } catch (e) {
+      toast(e.message, 2800);
+      return false;
+    }
+  }
+
+  /* ------------------------------------------------------------------ 站点信息（页脚地址 / 电话 / 邮箱 / 备案） */
+  let siteDraft = null;
+
+  function siteDraftOf(site) {
+    const s = site || {};
+    return {
+      name: s.name || '山河大学',
+      enName: s.enName || '',
+      badge: s.badge || '山河',
+      slogan: s.slogan || '',
+      phone: s.phone || '',
+      fax: s.fax || '',
+      admission: s.admission || '',
+      email: s.email || '',
+      copyright: s.copyright || '',
+      icp: s.icp || '',
+      police: s.police || '',
+      campuses: (s.campuses || []).map((c) => ({ name: c.name || '', address: c.address || '', zip: c.zip || '' })),
+      groups: (s.groups || []).map((g) => ({
+        title: g.title || '',
+        raw: (g.links || []).map((l) => (l.name || '') + '|' + (l.path || '')).join('\n')
+      }))
+    };
+  }
+
+  function sitePanel() {
+    if (!siteDraft) siteDraft = siteDraftOf(cache && cache.gov && cache.gov.site);
+    const d = siteDraft;
+    const field = (label, id, val, ph) =>
+      '<div class="field"><label>' + label + '</label>' +
+      '<input class="input" id="' + id + '" value="' + esc(val || '') + '" placeholder="' + esc(ph || '') + '"></div>';
+    const campuses = d.campuses.map((c, i) =>
+      '<div class="site-row" data-ci="' + i + '">' +
+      '<input class="input" data-cf="name" value="' + esc(c.name) + '" placeholder="校区名称">' +
+      '<input class="input" data-cf="address" value="' + esc(c.address) + '" placeholder="地址">' +
+      '<input class="input sf-zip-in" data-cf="zip" value="' + esc(c.zip) + '" placeholder="邮编">' +
+      '<button class="btn btn-sm btn-ghost dev-del" type="button" data-cdel="' + i + '">删除</button>' +
+      '</div>').join('');
+    const groups = d.groups.map((g, i) =>
+      '<div class="site-group" data-gi="' + i + '">' +
+      '<div class="field-row">' +
+      '<div class="field"><label>栏目名称</label><input class="input" data-gf="title" value="' + esc(g.title) + '" placeholder="例如 学生"></div>' +
+      '<div class="field"><label>栏目链接（每行一条：名称|地址）</label>' +
+      '<textarea class="input site-links" data-gf="raw" rows="4" placeholder="通知公告|#/notice">' + esc(g.raw) + '</textarea></div>' +
+      '</div>' +
+      '<button class="btn btn-sm btn-ghost dev-del" type="button" data-gdel="' + i + '">删除该栏目</button>' +
+      '</div>').join('');
+    return '<div class="lib-card">' +
+      '<div class="dev-lib-head"><h3>站点信息</h3><div class="site-actions">' +
+      '<button class="btn btn-sm btn-ghost" type="button" id="site-reset">还原</button>' +
+      '<button class="btn btn-sm" type="button" id="site-save">保存并发布</button></div></div>' +
+      '<div class="dev-form site-form">' +
+      '<div class="field-row three">' + field('学校名称', 'site-name', d.name, '山河大学') +
+      field('英文名称', 'site-en', d.enName, 'SHANHE UNIVERSITY') + field('校徽字', 'site-badge', d.badge, '山河') + '</div>' +
+      field('校训 / 标语', 'site-slogan', d.slogan, '修身 明德 博学 致远') +
+      '<div class="field-row">' + field('建校时间（年）', 'site-founded', d.founded || '2023', '2023') +
+      '<div class="field"><span class="tiny muted">展示在首页页脚「建校于 XXXX 年」，只填年份</span></div></div>' +
+      '<h4 class="site-h">校区地址</h4><div class="site-rows">' + (campuses || '<p class="tiny muted">暂无校区，点下方新增</p>') + '</div>' +
+      '<button class="btn btn-sm btn-ghost" type="button" id="site-add-campus">+ 新增校区</button>' +
+      '<h4 class="site-h">联系方式</h4>' +
+      '<div class="field-row">' + field('电话', 'site-phone', d.phone, '0751-8880000') + field('传真', 'site-fax', d.fax, '0751-8880001') + '</div>' +
+      '<div class="field-row">' + field('招生热线', 'site-admission', d.admission, '0751-8880002 / 0751-8880003') + field('邮箱', 'site-email', d.email, 'office@shanhe.edu.cn') + '</div>' +
+      '<h4 class="site-h">版权与备案</h4>' +
+      field('版权信息', 'site-copyright', d.copyright, '版权所有 © 山河大学') +
+      '<div class="field-row">' + field('ICP 备案号', 'site-icp', d.icp, '粤ICP备2026000000号') + field('公安备案号', 'site-police', d.police, '粤公网安备 44020302000000号') + '</div>' +
+      '<h4 class="site-h">页脚栏目</h4>' + (groups || '<p class="tiny muted">暂无栏目，点下方新增</p>') +
+      '<button class="btn btn-sm btn-ghost" type="button" id="site-add-group">+ 新增栏目</button>' +
+      '<p class="tiny muted" style="margin-top:10px">保存后首页底部页脚立即按这里的内容展示，游客也能看到。</p>' +
+      '</div></div>';
+  }
+
   function renderTab(data) {
     const conf = modules().filter((m) => m.key === activeTab)[0];
     if (!conf) return '<p class="empty">当前账号没有可管理的模块</p>';
     const list = data[conf.key] || [];
     if (conf.special === 'approval') return approvalCards(list);
     if (conf.special === 'library') return libraryPanel(cache && cache.library);
+    if (conf.special === 'govDevice') return deviceAdminPanel(cache && cache.gov);
+    if (conf.special === 'govSite') return sitePanel();
     if (conf.special && conf.special.startsWith('gov')) return govPanel(conf.special);
     if (!list.length) return '<p class="empty">暂无数据</p>';
 
@@ -1199,6 +1565,8 @@ if (special === 'govFee') {
       else if (t.key === 'govGpa') count = ((cache && cache.gov && cache.gov.gpaAll && cache.gov.gpaAll.students) || []).length;
       else if (t.key === 'govOnline') count = ((cache && cache.gov && cache.gov.onlineCourses && cache.gov.onlineCourses.list) || []).length;
       else if (t.key === 'govCert') count = ((cache && cache.gov && cache.gov.certificates && cache.gov.certificates.list) || []).length;
+      else if (t.key === 'govDevice') count = ((cache && cache.gov && cache.gov.devices && cache.gov.devices.devices) || []).length;
+      else if (t.key === 'govSite') count = ((cache && cache.gov && cache.gov.site && cache.gov.site.campuses) || []).length;
       else if (t.key === 'govPeople') {
         const p = gov.people || {};
         count = (p.students || []).length + (p.teachers || []).length + (p.staff || []).length;
@@ -1246,7 +1614,7 @@ if (special === 'govFee') {
       }
       if (App.can('*')) {
         try {
-          const [courses, people, applications, clubs, registrations, jobs, notices, books, feeAll, attendance, payroll, evaluations, feeBills, studentAtt, chatsAll, resignations, schedulePushes, chatsOverview, payrollRequests, gpaAll, onlineCourses, certificates] = await Promise.all([
+          const [courses, people, applications, clubs, registrations, jobs, notices, books, feeAll, attendance, payroll, evaluations, feeBills, studentAtt, chatsAll, resignations, schedulePushes, chatsOverview, payrollRequests, gpaAll, onlineCourses, certificates, attendanceRate] = await Promise.all([
             Api.get('/courses'), Api.get('/people'), Api.get('/applications'),
             Api.get('/clubs'), Api.get('/registrations?scope=all'), Api.get('/jobs'),
             Api.get('/notices'), Api.get('/books'), Api.get('/fees?type=' + encodeURIComponent('全部')),
@@ -1262,9 +1630,13 @@ if (special === 'govFee') {
             Api.get('/payroll/requests', false),
             Api.get('/gpa/all', false),
             Api.get('/onlineCourses?stats=1', false),
-            Api.get('/certificates?scope=all', false)
+            Api.get('/certificates?scope=all', false),
+            Api.get('/attendance/rate?days=7', false).catch(() => null)
           ]);
-          cache.gov = { courses, people, applications, clubs, registrations, jobs, notices, books, fees: (feeAll && feeAll.records) || [], attendance, payroll, evaluations, feeBills, studentAtt, chatsAll, resignations, schedulePushes, chatsOverview, payrollRequests, gpaAll, onlineCourses, certificates };
+          cache.gov = { courses, people, applications, clubs, registrations, jobs, notices, books, fees: (feeAll && feeAll.records) || [], attendance, payroll, evaluations, feeBills, studentAtt, chatsAll, resignations, schedulePushes, chatsOverview, payrollRequests, gpaAll, onlineCourses, certificates, attendanceRate };
+          try { cache.gov.devices = await Api.get('/devices', false); } catch (e) { cache.gov.devices = null; }
+          try { cache.gov.devStats = await Api.get('/devices/stats', false); } catch (e) { cache.gov.devStats = null; }
+          try { cache.gov.site = await Api.get('/site', false); } catch (e) { cache.gov.site = null; }
           stampNow();
         } catch (e) { cache.gov = null; }
       }
@@ -1290,12 +1662,14 @@ if (special === 'govFee') {
     },
     govAttendance: async () => {
       cache.gov = cache.gov || {};
-      const [attendance, studentAtt] = await Promise.all([
+      const [attendance, studentAtt, rate] = await Promise.all([
         Api.get('/attendance?scope=all&month=' + (adminMonth || curMonth()), false),
-        Api.get('/attendance/students?month=' + (adminMonth || curMonth()), false)
+        Api.get('/attendance/students?month=' + (adminMonth || curMonth()), false),
+        Api.get('/attendance/rate?days=7', false).catch(() => null)
       ]);
       cache.gov.attendance = attendance;
       cache.gov.studentAtt = studentAtt;
+      cache.gov.attendanceRate = rate;
     },
     govChat: async () => {
       cache.gov = cache.gov || {};
@@ -1308,6 +1682,20 @@ if (special === 'govFee') {
       const [people, resignations] = await Promise.all([Api.get('/people', false), Api.get('/resignations?scope=all', false)]);
       cache.gov.people = people;
       cache.gov.resignations = resignations;
+    },
+    govDevice: async () => {
+      cache.gov = cache.gov || {};
+      const [devices, stats] = await Promise.all([
+        Api.get('/devices', false),
+        Api.get('/devices/stats', false).catch(() => null)
+      ]);
+      cache.gov.devices = devices;
+      cache.gov.devStats = stats;
+    },
+    govSite: async () => {
+      cache.gov = cache.gov || {};
+      cache.gov.site = await Api.get('/site', false);
+      siteDraft = null;
     },
     govGpa: async () => {
       cache.gov = cache.gov || {};
@@ -1386,11 +1774,158 @@ if (special === 'govFee') {
         box.innerHTML = courseEditor(course);
       };
 
+      // 设备台账：二维码 / 编辑 / 报修恢复 / 删除 / 新增（台账重绘后仍可用，走事件委托）
+      const devRefresh = async () => {
+        try {
+          const [devices, stats] = await Promise.all([
+            Api.get('/devices', false),
+            Api.get('/devices/stats', false).catch(() => null)
+          ]);
+          cache.gov = cache.gov || {};
+          cache.gov.devices = devices;
+          cache.gov.devStats = stats;
+          const badge = document.querySelector('#adm-tabs [data-tab="govDevice"] i');
+          if (badge) badge.textContent = String((devices && devices.devices ? devices.devices.length : 0));
+          stampNow();
+          repaint();
+        } catch (err) {
+          toast(err.message);
+        }
+      };
+      const devFind = (id) => {
+        const list = (cache && cache.gov && cache.gov.devices && cache.gov.devices.devices) || [];
+        return list.filter((x) => x.id === id)[0] || null;
+      };
+      body.addEventListener('click', async (e) => {
+        const hit = (attr) => e.target.closest && e.target.closest('[' + attr + ']');
+        if (hit('data-dev-qr')) {
+          const dev = devFind(hit('data-dev-qr').dataset.devQr);
+          if (!dev) return;
+          const qr = window.realQr ? window.realQr(dev.qrPayload || ('shanhe://device/' + dev.code), 190) : qrSvg(dev.code, 190);
+          await modal({
+            title: '设备二维码',
+            body: '<div class="dev-qr-modal"><h4>' + esc(dev.name) + '</h4>' +
+              '<p class="tiny muted">' + esc(dev.place) + ' · ' + esc(dev.priceLabel || '') + '</p>' +
+              '<div class="dev-qr-modal-box">' + qr + '</div>' +
+              '<p class="dev-qr-code">' + esc(dev.code) + '</p>' +
+              '<p class="tiny muted">打印后贴在机身上，学生用「校园设备 → 扫码使用」即可启动；<br>蓝牙编号 ' + esc(dev.btId || '') + ' 供近场连接使用。</p></div>',
+            actions: [{ label: '关闭', value: null, ghost: true }]
+          });
+          return;
+        }
+        if (hit('data-dev-edit')) {
+          const dev = devFind(hit('data-dev-edit').dataset.devEdit);
+          if (!dev) return;
+          const res = await deviceEditor(dev);
+          if (res) { toast('设备已更新', 2400); await devRefresh(); }
+          return;
+        }
+        if (hit('data-dev-maint')) {
+          const btn = hit('data-dev-maint');
+          const act = btn.dataset.act;
+          try {
+            await Api.post('/devices/maintain', { id: btn.dataset.devMaint, action: act });
+            toast(act === '维修' ? '已标记维修，学生端将不可用' : '设备已恢复使用', 2400);
+            await devRefresh();
+          } catch (err) {
+            toast(err.message);
+          }
+          return;
+        }
+        if (hit('data-dev-del')) {
+          const dev = devFind(hit('data-dev-del').dataset.devDel);
+          if (!dev) return;
+          const ok = await dialog({
+            title: '删除设备',
+            message: '确认从台账删除「' + dev.name + '」？历史使用记录会保留，但该设备二维码将失效。',
+            confirm: '删除'
+          });
+          if (!ok) return;
+          try {
+            await Api.post('/devices/remove', { id: dev.id });
+            toast('已删除', 2000);
+            await devRefresh();
+          } catch (err) {
+            toast(err.message);
+          }
+          return;
+        }
+        if (e.target.closest && e.target.closest('#dev-add')) {
+          const res = await deviceEditor(null);
+          if (res) { toast('已新增设备', 2400); await devRefresh(); }
+        }
+      });
+
+      // 站点信息：字段双向绑定到草稿，保存后首页页脚即时生效
+      const SITE_FIELDS = {
+        'site-name': 'name', 'site-en': 'enName', 'site-badge': 'badge', 'site-slogan': 'slogan',
+        'site-founded': 'founded',
+        'site-phone': 'phone', 'site-fax': 'fax', 'site-admission': 'admission', 'site-email': 'email',
+        'site-copyright': 'copyright', 'site-icp': 'icp', 'site-police': 'police'
+      };
+      body.addEventListener('input', (e) => {
+        if (!siteDraft) return;
+        const el = e.target;
+        if (SITE_FIELDS[el.id]) { siteDraft[SITE_FIELDS[el.id]] = el.value; return; }
+        if (el.dataset && el.dataset.cf) {
+          const row = el.closest('[data-ci]');
+          const item = row ? siteDraft.campuses[Number(row.dataset.ci)] : null;
+          if (item) item[el.dataset.cf] = el.value;
+          return;
+        }
+        if (el.dataset && el.dataset.gf) {
+          const row = el.closest('[data-gi]');
+          const item = row ? siteDraft.groups[Number(row.dataset.gi)] : null;
+          if (item) item[el.dataset.gf] = el.value;
+        }
+      });
+
+      body.addEventListener('click', async (e) => {
+        const t = e.target;
+        if (t.closest('#site-save')) {
+          if (!siteDraft) return;
+          const groups = siteDraft.groups.map((g) => ({
+            title: g.title,
+            links: String(g.raw || '').split('\n').map((l) => l.trim()).filter(Boolean).map((line) => {
+              const cut = line.indexOf('|');
+              return cut > 0
+                ? { name: line.slice(0, cut).trim(), path: line.slice(cut + 1).trim() || '#/home' }
+                : { name: line, path: '#/home' };
+            })
+          }));
+          const payload = Object.assign({}, siteDraft, { groups });
+          try {
+            const res = await Api.post('/site', payload);
+            cache.gov = cache.gov || {};
+            cache.gov.site = res;
+            siteDraft = null;
+            toast('站点信息已保存，首页页脚已更新', 2600);
+            repaint();
+          } catch (err) { toast(err.message, 2800); }
+          return;
+        }
+        if (t.closest('#site-reset')) { siteDraft = null; repaint(); return; }
+        if (t.closest('#site-add-campus')) {
+          if (siteDraft) { siteDraft.campuses.push({ name: '', address: '', zip: '' }); repaint(); }
+          return;
+        }
+        if (t.closest('#site-add-group')) {
+          if (siteDraft) { siteDraft.groups.push({ title: '', raw: '' }); repaint(); }
+          return;
+        }
+        if (t.dataset && t.dataset.cdel != null && siteDraft) {
+          siteDraft.campuses.splice(Number(t.dataset.cdel), 1); repaint(); return;
+        }
+        if (t.dataset && t.dataset.gdel != null && siteDraft) {
+          siteDraft.groups.splice(Number(t.dataset.gdel), 1); repaint();
+        }
+      });
+
       const refresh = async () => {
         cache = await Api.get('/admin/stats', false);
         if (App.can('*')) {
           try {
-            const [courses, people, applications, clubs, registrations, jobs, notices, books, feeAll, attendance, payroll, evaluations, feeBills, studentAtt, chatsAll, resignations, schedulePushes, chatsOverview, payrollRequests, gpaAll, onlineCourses, certificates] = await Promise.all([
+            const [courses, people, applications, clubs, registrations, jobs, notices, books, feeAll, attendance, payroll, evaluations, feeBills, studentAtt, chatsAll, resignations, schedulePushes, chatsOverview, payrollRequests, gpaAll, onlineCourses, certificates, attendanceRate] = await Promise.all([
               Api.get('/courses'), Api.get('/people'), Api.get('/applications'),
               Api.get('/clubs'), Api.get('/registrations?scope=all'), Api.get('/jobs'),
               Api.get('/notices'), Api.get('/books'), Api.get('/fees?type=' + encodeURIComponent('全部')),
@@ -1406,9 +1941,13 @@ if (special === 'govFee') {
               Api.get('/payroll/requests', false),
               Api.get('/gpa/all', false),
               Api.get('/onlineCourses?stats=1', false),
-              Api.get('/certificates?scope=all', false)
+              Api.get('/certificates?scope=all', false),
+              Api.get('/attendance/rate?days=7', false).catch(() => null)
             ]);
-            cache.gov = { courses, people, applications, clubs, registrations, jobs, notices, books, fees: (feeAll && feeAll.records) || [], attendance, payroll, evaluations, feeBills, studentAtt, chatsAll, resignations, schedulePushes, chatsOverview, payrollRequests, gpaAll, onlineCourses, certificates };
+            cache.gov = { courses, people, applications, clubs, registrations, jobs, notices, books, fees: (feeAll && feeAll.records) || [], attendance, payroll, evaluations, feeBills, studentAtt, chatsAll, resignations, schedulePushes, chatsOverview, payrollRequests, gpaAll, onlineCourses, certificates, attendanceRate };
+          try { cache.gov.devices = await Api.get('/devices', false); } catch (e) { cache.gov.devices = null; }
+          try { cache.gov.devStats = await Api.get('/devices/stats', false); } catch (e) { cache.gov.devStats = null; }
+          try { cache.gov.site = await Api.get('/site', false); } catch (e) { cache.gov.site = null; }
           } catch (e) { cache.gov = cache.gov || null; }
         }
         repaint();
@@ -1461,8 +2000,46 @@ if (special === 'govFee') {
         }
       }));
 
+      // 名册筛选：学院 / 专业 / 班级 / 职位 / 工种 / 状态 + 关键字，纯前端过滤，改了立刻生效
+      const applyRosterFilter = () => {
+        const val = (id) => { const el = document.getElementById(id); return el ? el.value.trim() : ''; };
+        const f = {
+          kind: val('gp-f-kind'), college: val('gp-f-college'), major: val('gp-f-major'),
+          cls: val('gp-f-class'), title: val('gp-f-title'), status: val('gp-f-status'),
+          key: val('gp-f-key').toLowerCase()
+        };
+        let shown = 0;
+        const kindShown = { students: 0, teachers: 0, staff: 0 };
+        $$('[data-gp-row]').forEach((tr) => {
+          const d = tr.dataset;
+          // 教师名册只有学院/职称，职工名册用部门，筛选条件对不上的整行隐藏
+          const ok = (!f.kind || d.kind === f.kind) &&
+            (!f.college || d.college === f.college) &&
+            (!f.major || d.major === f.major) &&
+            (!f.cls || d.class === f.cls) &&
+            (!f.title || d.title === f.title) &&
+            (!f.status || d.status === f.status) &&
+            (!f.key || String(d.key || '').toLowerCase().indexOf(f.key) >= 0);
+          tr.style.display = ok ? '' : 'none';
+          if (ok) { shown++; kindShown[d.kind] = (kindShown[d.kind] || 0) + 1; }
+        });
+        const box = $('#gp-f-count');
+        if (box) {
+          const total = $$('[data-gp-row]').length;
+          box.textContent = '共 ' + total + ' 人，当前筛选出 ' + shown + ' 人（学生 ' + (kindShown.students || 0) +
+            ' · 教师 ' + (kindShown.teachers || 0) + ' · 职工 ' + (kindShown.staff || 0) + '）';
+        }
+      };
+      body.addEventListener('input', (e) => {
+        if (e.target.id === 'gp-f-key') applyRosterFilter();
+      });
+
       // 选择课程 / 选择文件
       body.addEventListener('change', async (e) => {
+        if (/^gp-f-(kind|college|major|class|title|status)$/.test(e.target.id)) {
+          applyRosterFilter();
+          return;
+        }
         if (e.target.id === 'ga-month' || e.target.id === 'gp-month') {
           if (e.target.value) {
             adminMonth = e.target.value;
@@ -1718,7 +2295,7 @@ if (special === 'govFee') {
         // ---- 缴费：下载账单导入模板
         if (e.target.closest('#gf-tpl-bill')) {
           const head = ['学号', '身份证号', '姓名', '类型', '项目', '金额', '截止日期', '学年'];
-          const sample = ['2040101009', '', '雷玉玲', '学费', '2026-2027学年学费', '5800', todayStr(), '2026-2027'];
+          const sample = ['2040101009', '', '雷玉玲', '学费', '2039-2040学年学费', '5800', todayStr(), '2039-2040'];
           const csv = '\uFEFF' + head.join(',') + '\r\n' + sample.join(',') + '\r\n';
           const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
           const a = document.createElement('a');
@@ -2220,6 +2797,96 @@ if (special === 'govFee') {
           return;
         }
 
+        // 人员录入：调换学院 / 专业 / 班级 / 职位 / 工种
+        const gpAdj = e.target.closest('[data-gp-adjust]');
+        if (gpAdj) {
+          const kind = gpAdj.dataset.gpKind;
+          const acc = gpAdj.dataset.gpAdjust;
+          const people = (cache.gov && cache.gov.people) || {};
+          const list = (kind === 'students' ? people.students : kind === 'teachers' ? people.teachers : people.staff) || [];
+          const p2 = list.filter((x) => x.account === acc)[0] || {};
+          const collegeNames = $$('#gp-f-college option').map((o) => o.value).filter(Boolean);
+          const collegeSel = (cur) => '<select class="input" id="gp-adj-college">' +
+            '<option value="">保持不变</option>' +
+            collegeNames.map((v) => '<option value="' + esc(v) + '"' + (v === cur ? ' selected' : '') + '>' + esc(v) + '</option>').join('') +
+            '</select>';
+          let fields = '';
+          if (kind === 'students') {
+            fields =
+              '<div class="field"><label>学院</label>' + collegeSel(p2.college || '') + '</div>' +
+              '<div class="field"><label>专业</label><input class="input" id="gp-adj-major" value="' + esc(p2.major || '') + '" placeholder="如 计算机应用技术"></div>' +
+              '<div class="field"><label>班级</label><input class="input" id="gp-adj-class" value="' + esc(p2.className || '') + '" placeholder="如 40级软件1班"></div>' +
+              '<div class="field"><label>年级</label><input class="input" id="gp-adj-grade" value="' + esc(p2.grade || '') + '" placeholder="如 2037级"></div>' +
+              '<div class="field"><label>宿舍</label><input class="input" id="gp-adj-dorm" value="' + esc(p2.dorm || '') + '" placeholder="如 6#308"></div>' +
+              '<div class="field"><label>学籍状态</label><select class="input" id="gp-adj-status">' +
+              ['已录取', '在籍', '休学', '毕业'].map((v) => '<option' + (v === (p2.status || '') ? ' selected' : '') + '>' + v + '</option>').join('') +
+              '</select></div>';
+          } else {
+            fields =
+              '<div class="field"><label>' + (kind === 'staff' ? '部门' : '学院') + '</label>' + collegeSel(p2.college || p2.org || '') + '</div>' +
+              '<div class="field"><label>' + (kind === 'staff' ? '岗位 / 工种' : '职称') + '</label><input class="input" id="gp-adj-title" value="' + esc(kind === 'staff' ? (p2.position || p2.title || '') : (p2.title || '')) + '" placeholder="' + (kind === 'staff' ? '如 宿舍管理员' : '如 讲师') + '"></div>' +
+              '<div class="field"><label>在职状态</label><select class="input" id="gp-adj-status">' +
+              (kind === 'teachers' ? ['在编', '已离职'] : ['在职', '已离职']).map((v) => '<option' + (v === (p2.status || '') ? ' selected' : '') + '>' + v + '</option>').join('') +
+              '</select></div>';
+          }
+          const panel = $('#gp-adjust');
+          if (panel) {
+            panel.innerHTML = '<div class="edit-form" style="margin-top:6px">' +
+              '<div class="section" style="margin-top:0"><h2>调整「' + esc(p2.name || acc) + '」的归属</h2>' +
+              '<span class="tiny muted">' + esc(acc) + ' · 保存后会同步更新该账号的学院 / 专业 / 班级 / 职务信息</span></div>' +
+              '<div class="field-row">' + fields + '</div>' +
+              '<div class="form-ops"><button class="btn" type="button" id="gp-adj-save" data-acc="' + esc(acc) + '" data-kind="' + kind + '">保存调整</button>' +
+              '<button class="btn btn-sm btn-ghost" type="button" id="gp-adj-cancel">取消</button></div></div>';
+            panel.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          }
+          return;
+        }
+
+        if (e.target.closest('#gp-adj-cancel')) {
+          const panel2 = $('#gp-adjust');
+          if (panel2) panel2.innerHTML = '';
+          return;
+        }
+
+        const gpSave = e.target.closest('#gp-adj-save');
+        if (gpSave) {
+          const kind = gpSave.dataset.kind;
+          const acc = gpSave.dataset.acc;
+          const valOf = (id) => { const el = document.getElementById(id); return el ? el.value.trim() : ''; };
+          const statusEl = $('#gp-adj-status');
+          const body2 = { target: kind, account: acc, status: statusEl ? statusEl.value : '' };
+          if (kind === 'students') {
+            const col = valOf('gp-adj-college');
+            if (col) body2.college = col;
+            body2.major = valOf('gp-adj-major');
+            body2.className = valOf('gp-adj-class');
+            body2.grade = valOf('gp-adj-grade');
+            body2.dorm = valOf('gp-adj-dorm');
+          } else {
+            const col = valOf('gp-adj-college');
+            if (col) { body2.college = col; body2.org = col; }
+            body2.title = valOf('gp-adj-title');
+            body2.position = valOf('gp-adj-title');
+          }
+          gpSave.disabled = true;
+          gpSave.textContent = '保存中…';
+          try {
+            const res = await Api.post('/people/update', body2);
+            // 名册单独回拉一次，保证即使整体统计接口有波动，名册与筛选也不会空白
+            const fresh = await Api.get('/people', false).catch(() => null);
+            await load(true).catch(() => {});
+            cache.gov = cache.gov || {};
+            if (fresh) cache.gov.people = fresh;
+            body.innerHTML = renderTab(cache);
+            toast(res.message || '归属已更新', 2600);
+          } catch (err) {
+            toast(err.message);
+            gpSave.disabled = false;
+            gpSave.textContent = '保存调整';
+          }
+          return;
+        }
+
         // 人员录入：删除手动录入的记录
         const gpDel = e.target.closest('[data-gp-del]');
         if (gpDel) {
@@ -2313,6 +2980,7 @@ if (special === 'govFee') {
             const res = await Api.post('/notices', {
               title: title,
               type: val('gn-type') || '学院公告',
+              college: val('gn-college') || '',
               date: val('gn-date'),
               image: val('gn-cover'),
               summary: val('gn-summary'),
@@ -2451,8 +3119,8 @@ if (special === 'govFee') {
         // 缴费项目：下载 Excel 导入模板
         if (e.target.closest('#gf-tpl')) {
           const csv = '\uFEFF' + '类型,项目,金额,截止日期\r\n' +
-            '学费,2041-2042学年第一学期学费,5800,2027-02-28\r\n' +
-            '上网费,2026年12月校园网费,30,2026-12-31\r\n';
+            '学费,2041-2042学年第一学期学费,5800,2040-02-28\r\n' +
+            '上网费,2039年12月校园网费,30,2039-12-31\r\n';
           const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
           const a = document.createElement('a');
           a.href = url;
@@ -2737,3 +3405,4 @@ if (special === 'govFee') {
     }
   };
 })();
+

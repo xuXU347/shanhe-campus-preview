@@ -676,6 +676,31 @@
         const pushes = (sched.pushes || []).slice(0, 3).map((p) =>
           '<div class="ck-row"><div class="who"><b>' + esc(p.className) + ' 课表</b><span>' + esc((p.courseNames || []).join('、')) +
           '</span></div><span class="tiny muted">' + esc(p.at) + '</span>' + ckBadge('已推送') + '</div>').join('');
+
+        // 教师端也必须能进网课/直播：这里直接给出入口、我的网课与正在直播的课堂
+        const online = await Api.get('/onlineCourses', false);
+        const ocList = online.list || [];
+        const liveNow = ocList.filter((c) => c.live && c.live.status === '直播中');
+        const mineOc = ocList.filter((c) => c.isMine);
+        const liveRows = (mineOc.length ? mineOc : liveNow).map((c) => {
+          const on = c.live && c.live.status === '直播中';
+          return '<div class="oc-live-row"><div class="who"><b>' + esc(c.name) + '</b>' +
+            '<span>' + (on ? '● 直播中 · 在线 ' + (c.live.viewers || 0) + ' 人' : esc((c.live && c.live.status) || '未开播')) +
+            ' · 学习 ' + (c.learners || 0) + ' 人</span></div>' +
+            '<div class="fee-ops">' +
+            '<a class="btn btn-sm' + (on ? '' : ' btn-ghost') + '" href="#/onlineLive/' + esc(c.id) + '">' + (on ? '进入我的直播间' : '直播课堂') + '</a>' +
+            (on
+              ? '<button class="btn btn-sm btn-ghost" type="button" data-live-end="' + esc(c.id) + '">结束直播</button>'
+              : '<button class="btn btn-sm btn-ghost" type="button" data-live-start="' + esc(c.id) + '">开始直播</button>') +
+            '</div></div>';
+        }).join('');
+        const onlineBlock = '<div class="section" style="margin-top:16px"><h2>我的网课与直播</h2>' +
+          '<span class="small muted">' + ocList.length + ' 门网课 · 正在直播 ' + liveNow.length + ' 门 · 我讲授 ' + mineOc.length + ' 门</span></div>' +
+          '<div class="fee-ops" style="margin-bottom:10px">' +
+          '<a class="btn btn-sm" href="#/onlineCourse">进入网课模块</a>' +
+          '<a class="btn btn-sm btn-ghost" href="#/onlineCourse">课程视频与学习名单</a></div>' +
+          (liveRows || '<p class="empty">暂无我讲授的网课，可由教务处在后台发布后分配</p>');
+
         return '<div class="section"><h2>我安排的必修课</h2>' +
           '<span class="small muted">按班级标注上课时间与教学进度</span></div>' +
           (required.length
@@ -684,6 +709,7 @@
           '<div class="section" style="margin-top:16px"><h2>我负责的选修课</h2>' +
           '<span class="small muted">学生报名后实时汇总报名人数与名单</span></div>' +
           (electives.length ? evCards : '<p class="empty">本学期没有选修课</p>') +
+          onlineBlock +
           '<div class="section" style="margin-top:16px"><h2>待授课表推送</h2>' +
           '<span class="small muted">教务处按班级推送后同步到这里</span></div>' +
           (pushes || '<p class="empty">还没有收到课表推送</p>') +
@@ -749,6 +775,25 @@
         const target = map[a.dataset.quick];
         if (target) location.hash = target;
       }));
+
+      // 教师课程页里的开播 / 下播
+      $$('[data-live-start],[data-live-end]').forEach((btn) => btn.addEventListener('click', async () => {
+        const id = btn.dataset.liveStart || btn.dataset.liveEnd;
+        btn.disabled = true;
+        try {
+          const all = await Api.get('/onlineCourses', false);
+          const c = (all.list || []).filter((x) => x.id === id)[0] || {};
+          const r = await Api.post('/onlineCourses/' + id + '/live', {
+            action: btn.dataset.liveStart ? 'start' : 'end',
+            title: (c.live && c.live.title) || ((c.name || '直播课堂') + ' · 直播答疑')
+          });
+          toast(r.message || '操作成功');
+          App.refresh();
+        } catch (e) {
+          toast(e.message);
+          btn.disabled = false;
+        }
+      }));
     }
   };
 
@@ -763,7 +808,7 @@
       const holidays = {};
       (data.holidays || []).forEach((h) => { holidays[h.date] = h.name; });
 
-      const today = new Date();
+      const today = demoNow();
       const dayKey = (d) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
 
       let rows = '';
@@ -1290,7 +1335,9 @@
         const nextIdx = Math.max(0, Math.min(Number(c.myDone || 0), Math.max(0, total - 1)));
         const next = chapters[nextIdx] ? chapters[nextIdx].title : '';
         const badge = teacher
-          ? '<span class="status ' + (c.learners ? 'wait' : 'unpaid') + '">' + (c.learners || 0) + ' 人在学</span>'
+          ? (c.live && c.live.status === '直播中'
+              ? '<span class="status bad">● 直播中</span>'
+              : '<span class="status ' + (c.learners ? 'wait' : 'unpaid') + '">' + (c.learners || 0) + ' 人在学</span>')
           : c.myFinished
             ? '<span class="status paid">已结课</span>'
             : c.myDone
@@ -1305,11 +1352,20 @@
             '<span class="oc-flag">' + (done ? '已学' : '未学') + '</span></div>';
         }).join('');
         const ops = teacher
-          ? '<div class="fee-ops"><button class="btn btn-sm btn-ghost" type="button" data-oc-learners="' + esc(c.id) + '">学习名单</button>' +
+          ? '<div class="fee-ops">' +
+            '<button class="btn btn-sm' + (c.live && c.live.status === '直播中' ? '' : ' btn-ghost') + '" type="button" data-live-go="' + esc(c.id) + '">' +
+              (c.live && c.live.status === '直播中' ? '进入直播（主播）' : '直播课堂') + '</button>' +
+            '<button class="btn btn-sm btn-ghost" type="button" data-ow-go="' + esc(c.id) + '/0">播放课程</button>' +
+            '<button class="btn btn-sm btn-ghost" type="button" data-oc-learners="' + esc(c.id) + '">学习名单</button>' +
+            (c.live && c.live.status === '直播中'
+              ? '<button class="btn btn-sm btn-ghost" type="button" data-live-end="' + esc(c.id) + '">结束直播</button>'
+              : '<button class="btn btn-sm btn-ghost" type="button" data-live-start="' + esc(c.id) + '">开始直播</button>') +
             '<span class="tiny muted">共 ' + (c.learners || 0) + ' 人 · 结课 ' + (c.finishedCount || 0) + ' 人</span></div>'
           : c.myFinished
-            ? '<div class="fee-ops"><span class="tiny muted">已学完全部 ' + total + ' 讲，' + Number(c.credits || 0) + ' 学分已记录</span></div>'
-            : '<div class="fee-ops"><button class="btn btn-sm" type="button" data-oc-learn="' + esc(c.id) + '">继续学习（第 ' + (Number(c.myDone || 0) + 1) + ' 讲）</button>' +
+            ? '<div class="fee-ops"><span class="tiny muted">已学完全部 ' + total + ' 讲，' + Number(c.credits || 0) + ' 学分已记录</span>' +
+              '<button class="btn btn-sm btn-ghost" type="button" data-ow-go="' + esc(c.id) + '/' + Math.max(0, total - 1) + '">回看课程</button></div>'
+            : '<div class="fee-ops"><button class="btn btn-sm" type="button" data-ow-go="' + esc(c.id) + '/' + nextIdx + '">' +
+              (c.myDone ? '继续学习（第 ' + (Number(c.myDone || 0) + 1) + ' 讲）' : '开始学习') + '</button>' +
               '<button class="btn btn-sm btn-ghost" type="button" data-oc-ch="' + esc(c.id) + '">查看章节</button></div>';
         return '<article class="fee-card oc-card">' +
           '<div class="top"><span class="amount">' + esc(c.name) + '</span>' + badge + '</div>' +
@@ -1328,12 +1384,81 @@
           '</article>';
       }).join('');
 
+      const liveList = list.filter((c) => c.live && (c.live.status === '直播中' || c.live.status === '预告'));
+      const mineList = teacher ? list.filter((c) => c.isMine) : [];
+      const mineBlock = mineList.length
+        ? '<div class="section"><h2>我的直播课</h2><span class="small muted">我讲授的课程：开播后实时显示直播中状态与在线人数</span></div>' +
+          '<div class="lv-cards">' + mineList.map((c) => {
+            const st = (c.live && c.live.status) || '未开播';
+            const on = st === '直播中';
+            const chip = on ? '<span class="status bad">● 直播中</span>'
+              : st === '预告' ? '<span class="status wait">预告</span>'
+              : st === '已结束' ? '<span class="status unpaid">已结束</span>'
+              : '<span class="status unpaid">未开播</span>';
+            return '<article class="lv-card' + (on ? ' on' : '') + '">' +
+              '<div class="lv-card-t">' + chip + '<b>' + esc(c.name) + '</b></div>' +
+              '<div class="sub"><span>' + esc((c.live && c.live.title) || '还没有直播安排') + '</span>' +
+              '<span>' + (on ? '在线 ' + ((c.live && c.live.viewers) || 0) + ' 人' : '在线 0 人') + '</span>' +
+              (on ? '<span>已播 ' + ((c.live && c.live.minutes) || 0) + ' 分钟</span>' : '') + '</div>' +
+              '<div class="fee-ops"><a class="btn btn-sm' + (on ? '' : ' btn-ghost') + '" href="#/onlineLive/' + esc(c.id) + '">' +
+              (on ? '进入我的直播间' : '打开直播课堂') + '</a>' +
+              (on
+                ? '<button class="btn btn-sm btn-ghost" type="button" data-live-end="' + esc(c.id) + '">结束直播</button>'
+                : '<button class="btn btn-sm" type="button" data-live-start="' + esc(c.id) + '">' + (st === '预告' ? '开始直播（预告中）' : '开始直播') + '</button>') +
+              '<button class="btn btn-sm btn-ghost" type="button" data-oc-learners="' + esc(c.id) + '">学习名单</button>' +
+              '</div></article>';
+          }).join('') + '</div>'
+        : '';
+      const liveBlock = liveList.length
+        ? '<div class="section"><h2>直播课堂</h2><span class="small muted">教师开播后可直接进入，支持举手提问与课堂签到</span></div>' +
+          '<div class="lv-cards">' + liveList.map((c) => {
+            const on = c.live.status === '直播中';
+            return '<article class="lv-card' + (on ? ' on' : '') + '">' +
+              '<div class="lv-card-t"><span class="lv-badge' + (on ? ' on' : '') + '">' + (on ? '● 直播中' : '预告') + '</span>' +
+              '<b>' + esc(c.live.title || c.name) + '</b></div>' +
+              '<div class="sub"><span>' + esc(c.name) + '</span><span>' + esc(c.live.teacher || c.teacher || '') + '</span>' +
+              '<span>' + esc(c.live.startAt || '待定') + '</span>' + (on ? '<span>' + (c.live.viewers || 0) + ' 人在线</span>' : '') + '</div>' +
+              '<div class="fee-ops"><a class="btn btn-sm' + (on ? '' : ' btn-ghost') + '" href="#/onlineLive/' + esc(c.id) + '">' +
+              (on ? '进入直播课堂' : '查看预告') + '</a>' +
+              (teacher ? (on
+                ? '<button class="btn btn-sm btn-ghost" type="button" data-live-end="' + esc(c.id) + '">结束直播</button>'
+                : '<button class="btn btn-sm" type="button" data-live-start="' + esc(c.id) + '">立即开播</button>') : '') +
+              '</div></article>';
+          }).join('') + '</div>'
+        : '';
+
       return '<div class="section"><h2>在线课程</h2>' +
-        '<span class="small muted">' + (teacher ? '按课程查看学习人数、结课情况与学习名单' : '逐讲学习并自动记录学时，学完可累计学分') + '</span></div>' +
-        kpi + '<div class="oc-list">' + cards + '</div>';
+        '<span class="small muted">' + (teacher ? '可开播直播课，按课程查看学习人数、结课情况与学习名单' : '点开即看课程视频，逐讲记录学时，学完累计学分') + '</span></div>' +
+        liveBlock + mineBlock + kpi + '<div class="oc-list">' + cards + '</div>';
     },
 
     mounted() {
+      $$('[data-ow-go]').forEach((btn) => btn.addEventListener('click', () => {
+        const v = (btn.dataset.owGo || '').split('/');
+        location.hash = '#/onlineCourseWatch/' + v[0] + '/' + (v[1] || 0);
+      }));
+
+      $$('[data-live-go]').forEach((btn) => btn.addEventListener('click', () => {
+        location.hash = '#/onlineLive/' + btn.dataset.liveGo;
+      }));
+
+      $$('[data-live-start],[data-live-end]').forEach((btn) => btn.addEventListener('click', async () => {
+        const id = btn.dataset.liveStart || btn.dataset.liveEnd;
+        const action = btn.dataset.liveStart ? 'start' : 'end';
+        btn.disabled = true;
+        try {
+          const course = (await Api.get('/onlineCourses', false)).list.filter((x) => x.id === id)[0] || {};
+          const r = await Api.post('/onlineCourses/' + id + '/live', {
+            action: action,
+            title: course.name ? (course.name + ' · 直播答疑') : '直播答疑'
+          });
+          toast(r.message || '操作成功');
+          App.refresh();
+        } catch (e) {
+          toast(e.message);
+          btn.disabled = false;
+        }
+      }));
       $$('[data-oc-learn]').forEach((btn) => btn.addEventListener('click', async () => {
         btn.disabled = true;
         try {
@@ -1620,3 +1745,5 @@
     }
   };
 })();
+
+

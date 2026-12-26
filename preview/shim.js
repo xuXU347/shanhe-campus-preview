@@ -1,11 +1,11 @@
 /* 在线预览（GitHub Pages）：把 /api 请求替换为构建时抓取的真实数据快照，只读演示 */
 (function () {
   var FIX = window.__FIX || {};
-  var ACCS = [['2040101009', '学生'], ['T2030001', '教师'], ['admin001', '管理员'], ['logi001', '后勤'], ['F2010001', '财务']];
+  var ACCS = [['2040101017', '学生'], ['T2030001', '教师'], ['admin001', '管理员'], ['logi001', '后勤'], ['F2010001', '财务']];
   var qs = new URLSearchParams(location.search);
   var acc = qs.get('account');
   if (!acc) {
-    location.replace('?autologin=1&account=2040101009#/home');
+    location.replace('?autologin=1&account=2040101017#/home');
     return;
   }
   if (sessionStorage.getItem('__preview_acc') !== acc) {

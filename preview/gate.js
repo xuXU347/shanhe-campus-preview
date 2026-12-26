@@ -42,7 +42,7 @@
       if (hex === PASS_SHA) {
         try { sessionStorage.setItem('__pv_ok', '1'); } catch (e) {}
         wrap.remove();
-        if (location.search.indexOf('account=') < 0) location.replace('?autologin=1&account=2040101009#/home');
+        if (location.search.indexOf('account=') < 0) location.replace('?autologin=1&account=2040101017#/home');
       } else {
         err.textContent = '口令不正确';
         input.select();

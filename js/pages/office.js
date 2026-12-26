@@ -332,8 +332,8 @@
           '  <div class="field"><label>申请类型</label><select class="input" id="leave-type">' +
           AFFAIR_TYPES.map((t) => '<option>' + esc(t) + '</option>').join('') + '</select></div>' +
           '  <div class="field"><label>事由说明</label><textarea class="textarea" id="leave-detail" rows="3" placeholder="说明请假 / 出入校事由与时间"></textarea></div>' +
-          '  <div class="field-row"><div class="field"><label>开始时间</label><input class="input" id="leave-start" placeholder="如 2026.12.12 08:00"></div>' +
-          '  <div class="field"><label>结束时间</label><input class="input" id="leave-end" placeholder="如 2026.12.12 18:00"></div></div>' +
+          '  <div class="field-row"><div class="field"><label>开始时间</label><input class="input" id="leave-start" placeholder="如 2039.12.12 08:00"></div>' +
+          '  <div class="field"><label>结束时间</label><input class="input" id="leave-end" placeholder="如 2039.12.12 18:00"></div></div>' +
           '  <div class="form-actions"><button class="btn" type="submit">提交申请</button></div>' +
           '</form>' +
           '<div class="section"><h2>我的申请</h2><span class="small muted">共 ' + mine.length + ' 条，可据此查看审批进度</span></div>' +
@@ -676,6 +676,21 @@
         '<td class="num">¥ ' + Number(y.unpaid || 0).toFixed(2) + '</td>' +
         '<td class="num">' + esc(y.unpaidCount || 0) + '</td></tr>').join('');
 
+      const people = data.peopleAccounts || [];
+      const peopleRows = people.map((p) =>
+        '<tr data-fin-person data-role="' + esc(p.role) + '" data-search="' + esc((p.name || '') + ' ' + (p.account || '') + ' ' + (p.dept || '') + ' ' + (p.className || '')) + '">' +
+        '<td class="nw"><b>' + esc(p.name || '未命名') + '</b><br><span class="tiny muted">' + esc(p.account || '—') + ' · ' + esc(p.role || '') + '</span></td>' +
+        '<td class="nw">' + esc(p.dept || p.className || '—') + '</td>' +
+        '<td class="nw">' + esc(p.cardNo || '未开卡') + '<br><span class="tiny muted">' + esc(p.cardStatus || '—') + '</span></td>' +
+        '<td class="num"><b>¥ ' + Number(p.cardBalance || 0).toFixed(2) + '</b></td>' +
+        '<td class="num">¥ ' + Number(p.cardIn || 0).toFixed(2) + '</td>' +
+        '<td class="num" style="color:#b45309">¥ ' + Number(p.cardSpent || 0).toFixed(2) + '</td>' +
+        '<td class="num">¥ ' + Number(p.feePaid || 0).toFixed(2) + '</td>' +
+        '<td class="num">' + (Number(p.feeUnpaidCount || 0) > 0
+          ? '<span class="status wait">' + esc(p.feeUnpaidCount) + ' 笔 · ¥ ' + Number(p.feeUnpaid || 0).toFixed(2) + '</span>'
+          : '<span class="status paid">已结清</span>') + '</td>' +
+        '<td class="nw"><button class="btn btn-sm btn-ghost" type="button" data-fin-detail="' + esc(p.account) + '">查看流水</button></td></tr>').join('');
+
       return '' +
         '<div class="adm-head"><div><h1>财务处后台</h1>' +
         '<p class="small muted">学校总余额 · 缴费收入流水 · 工资批次审批发放 · 余额提现审批</p></div>' +
@@ -693,6 +708,21 @@
         '<p class="tiny muted" style="margin:-4px 0 12px">余额口径：期初 ¥ ' + Number(data.opening || 0).toFixed(0) + ' + 已收缴费 ¥ ' + Number(data.feeIncome || 0).toFixed(0) +
         '（退费 ¥ ' + Number(data.feeRefund || 0).toFixed(0) + ' 已从已收中剔除）' +
         ' − 已发工资及提现 ¥ ' + Number((Number(data.paidSalary || 0) + Number(data.paidWithdraw || 0))).toFixed(0) + '。</p>' +
+        '<div class="section"><h2>个人余额与消费台账</h2><span class="small muted">按人核对校园卡余额、累计消费、缴费与工资，点击「查看流水」可下钻明细</span></div>' +
+        '<div class="affair-kpi">' +
+        '  <div class="affair-cell"><b>¥ ' + Number(data.cardBalanceTotal || 0).toFixed(2) + '</b><span>全员校园卡余额</span></div>' +
+        '  <div class="affair-cell"><b>¥ ' + Number(data.cardInTotal || 0).toFixed(2) + '</b><span>累计入账</span></div>' +
+        '  <div class="affair-cell"><b>¥ ' + Number(data.cardSpentTotal || 0).toFixed(2) + '</b><span>累计消费 / 支出</span></div>' +
+        '  <div class="affair-cell"><b>' + people.length + '</b><span>台账人数</span></div>' +
+        '</div>' +
+        '<div class="gov-form" style="margin:10px 0">' +
+        '  <div class="field"><label>搜索人员</label><input class="input" id="fin-person-search" placeholder="姓名 / 学号 / 工号 / 部门"></div>' +
+        '  <div class="field"><label>角色</label><select class="input" id="fin-person-role"><option value="">全部角色</option><option>学生</option><option>教师</option><option>职工</option><option>管理员</option><option>财务处</option></select></div>' +
+        '  <div class="field"><label>&nbsp;</label><button class="btn btn-ghost" type="button" id="fin-person-reset">重置筛选</button></div>' +
+        '</div>' +
+        '<div class="tbl-wrap"><table class="lib-table fin-person-table" style="min-width:1080px"><thead><tr><th>人员</th><th>班级 / 部门</th><th>校园卡</th>' +
+        '<th class="num">剩余余额</th><th class="num">累计入账</th><th class="num">累计消费</th><th class="num">累计缴费</th><th class="num">待缴账单</th><th>操作</th></tr></thead><tbody>' +
+        (peopleRows || '<tr><td colspan="9">暂无人员财务台账</td></tr>') + '</tbody></table></div>' +
         (feeYearRows
           ? '<div class="section"><h2>分学年缴费汇总</h2><span class="small muted">与后台缴费面板、学生缴费页同一口径</span></div>' +
             '<div class="tbl-wrap"><table class="lib-table"><thead><tr><th>学年</th><th class="num">应缴</th><th class="num">已收</th><th class="num">待收</th><th class="num">未缴笔数</th></tr></thead><tbody>' +
@@ -720,6 +750,65 @@
         await App.exportLedger('财务');
         finExport.disabled = false;
       });
+      const personSearch = $('#fin-person-search');
+      const personRole = $('#fin-person-role');
+      const applyPersonFilter = () => {
+        const keyword = personSearch ? personSearch.value.trim().toLowerCase() : '';
+        const role = personRole ? personRole.value : '';
+        $$('[data-fin-person]').forEach((tr) => {
+          const hitKeyword = !keyword || (tr.dataset.search || '').toLowerCase().includes(keyword);
+          const hitRole = !role || tr.dataset.role === role;
+          tr.hidden = !(hitKeyword && hitRole);
+        });
+      };
+      personSearch && personSearch.addEventListener('input', applyPersonFilter);
+      personRole && personRole.addEventListener('change', applyPersonFilter);
+      $('#fin-person-reset') && $('#fin-person-reset').addEventListener('click', () => {
+        if (personSearch) personSearch.value = '';
+        if (personRole) personRole.value = '';
+        applyPersonFilter();
+      });
+      $$('[data-fin-detail]').forEach((b) => b.addEventListener('click', async () => {
+        b.disabled = true;
+        try {
+          const d = await Api.get('/finance/account?account=' + encodeURIComponent(b.dataset.finDetail), false);
+          const p = d.person || {};
+          const recordRows = (d.records || []).slice(0, 40).map((r) =>
+            '<tr><td class="nw">' + esc(r.time || '') + '</td><td>' + esc(r.title || '') + '</td>' +
+            '<td class="num" style="color:' + (Number(r.amount) < 0 ? '#b45309' : '#15803d') + '">' +
+            (Number(r.amount) < 0 ? '− ' : '+ ') + '¥ ' + Math.abs(Number(r.amount || 0)).toFixed(2) + '</td></tr>').join('');
+          const billRows = (d.bills || []).slice(0, 40).map((r) =>
+            '<tr><td>' + esc(r.item || '') + '<br><span class="tiny muted">' + esc(r.year || '') + ' · ' + esc(r.type || '') + '</span></td>' +
+            '<td class="num">¥ ' + Number(r.amount || 0).toFixed(2) + '</td>' +
+            '<td class="nw"><span class="status ' + (r.status === '已缴' ? 'paid' : r.status === '已退费' ? 'reject' : 'wait') + '">' + esc(r.status || '') + '</span></td>' +
+            '<td class="nw">' + esc(r.channel || '—') + '<br><span class="tiny muted">' + esc(r.paidAt || r.orderNo || '') + '</span></td></tr>').join('');
+          const payRows = (d.payroll || []).slice(0, 12).map((r) =>
+            '<tr><td class="nw">' + esc(r.month || '') + '</td><td class="num">¥ ' + Number(r.gross || 0).toFixed(2) + '</td>' +
+            '<td class="num">¥ ' + Number(r.housing || 0).toFixed(2) + '</td><td class="num"><b>¥ ' + Number(r.net || 0).toFixed(2) + '</b></td>' +
+            '<td class="nw">' + esc(r.status || '') + '</td></tr>').join('');
+          modal({ title: p.name || '个人财务流水', body:
+            '<div class="kv-box">' +
+            '<p><b>账号 / 角色</b><span>' + esc(p.account || '—') + ' · ' + esc(p.role || '') + '</span></p>' +
+            '<p><b>班级 / 部门</b><span>' + esc(p.dept || p.className || '—') + '</span></p>' +
+            '<p><b>校园卡余额</b><span>¥ ' + Number(p.cardBalance || 0).toFixed(2) + '</span></p>' +
+            '<p><b>累计入账 / 消费</b><span>¥ ' + Number(p.cardIn || 0).toFixed(2) + ' / ¥ ' + Number(p.cardSpent || 0).toFixed(2) + '</span></p>' +
+            '<p><b>累计缴费 / 待缴</b><span>¥ ' + Number(p.feePaid || 0).toFixed(2) + ' / ¥ ' + Number(p.feeUnpaid || 0).toFixed(2) + '</span></p></div>' +
+            '<div class="section"><h2>校园卡流水（最近 40 条）</h2></div>' +
+            '<div class="tbl-wrap"><table class="lib-table"><thead><tr><th>时间</th><th>事项</th><th class="num">金额</th></tr></thead><tbody>' +
+            (recordRows || '<tr><td colspan="3">暂无校园卡流水</td></tr>') + '</tbody></table></div>' +
+            '<div class="section"><h2>缴费账单</h2></div>' +
+            '<div class="tbl-wrap"><table class="lib-table"><thead><tr><th>项目</th><th class="num">金额</th><th>状态</th><th>渠道 / 时间</th></tr></thead><tbody>' +
+            (billRows || '<tr><td colspan="4">暂无缴费账单</td></tr>') + '</tbody></table></div>' +
+            '<div class="section"><h2>工资记录</h2></div>' +
+            '<div class="tbl-wrap"><table class="lib-table"><thead><tr><th>月份</th><th class="num">应发</th><th class="num">代扣</th><th class="num">实发</th><th>状态</th></tr></thead><tbody>' +
+            (payRows || '<tr><td colspan="5">暂无工资记录</td></tr>') + '</tbody></table></div>',
+            actions: [{ label: '关闭', value: 1 }] });
+        } catch (e) {
+          toast(e.message);
+        } finally {
+          b.disabled = false;
+        }
+      }));
       $$('[data-pay]').forEach((b) => b.addEventListener('click', async () => {
         b.disabled = true;
         try {
@@ -765,3 +854,4 @@
     }
   };
 })();
+

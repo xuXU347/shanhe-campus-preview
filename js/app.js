@@ -7,6 +7,7 @@
     user: null,
     leaveHooks: [],
     routeName: '',
+    loginNext: '',
     history: []
   };
 
@@ -15,6 +16,8 @@
     home: { page: 'home', tab: 'home' },
     notice: { page: 'notice', tab: 'notice' },
     noticeDetail: { page: 'noticeDetail', tab: 'notice' },
+    colleges: { page: 'colleges', tab: 'notice' },
+    collegeDetail: { page: 'collegeDetail', tab: 'notice' },
     help: { page: 'help', tab: 'help' },
     mine: { page: 'mine', tab: 'mine' },
     fee: { page: 'fee' },
@@ -25,6 +28,7 @@
     course: { page: 'course', roles: ['学生', '教师'] },
     calendar: { page: 'calendar' },
     nfc: { page: 'nfc' },
+    device: { page: 'device' },
     book: { page: 'book', perm: 'library' },
     bookDetail: { page: 'bookDetail', perm: 'library' },
     job: { page: 'job' },
@@ -52,6 +56,8 @@
     affairs: { page: 'affairs' },
     electives: { page: 'electives', roles: ['学生', '教师'] },
     onlineCourse: { page: 'onlineCourse', roles: ['学生', '教师'] },
+    onlineCourseWatch: { page: 'onlineCourseWatch', roles: ['学生', '教师'] },
+    onlineLive: { page: 'onlineLive', roles: ['学生', '教师'] },
     certificate: { page: 'certificate', roles: ['学生', '教师'] },
     score: { page: 'score', roles: ['学生'] },
     teaching: { page: 'teaching', perm: 'teaching' },
@@ -107,6 +113,7 @@
   // 角色/权限未开放的功能入口直接不渲染（与路由守卫同一套规则）
   function quickAllowed(key) {
     const role = currentRole();
+    if (!state.user) return GUEST_QUICK.indexOf(key) >= 0;
     if (key === 'admin') return canAdmin() && (role === '管理员' || role === '后勤');
     if (key === 'affairs') return can('affairs');
     if (key === 'finance') return can('finance');
@@ -119,9 +126,18 @@
     return true;
   }
 
+  // 游客可浏览的门户模块：只读内容，动手操作一律先登录
+  const GUEST_QUICK = ['checkin', 'calendar', 'colleges', 'book', 'job'];
+  const GUEST_ROUTES = { home: 1, notice: 1, noticeDetail: 1, colleges: 1, collegeDetail: 1, login: 1 };
+
   function visibleQuicks() {
     const role = currentRole();
-    const list = (state.home.quicks || []).filter((q) => quickAllowed(q.key));
+    // 未登录：只保留可公开浏览的入口，个人与后台模块直接不渲染
+    let list = (state.home.quicks || []);
+    if (!state.user) {
+      list = list.filter((q) => GUEST_QUICK.indexOf(q.key) >= 0);
+    }
+    list = list.filter((q) => quickAllowed(q.key));
     // 教师端「我的成绩」改为「教学工作台」，带上路径，避免点开跳回首页
     if (role === '教师') {
       list.unshift({ key: 'teaching', name: '教学工作台', icon: 'assets/icons/setting.png', path: '#/teaching' });
@@ -303,7 +319,14 @@
   }
 
   function buildChrome() {
-    const tabs = state.meta.tabs || [];
+    const guest = !state.user;
+    // 游客只保留「首页 / 通知」两个公开板块，山大帮与我的属于个人区，登录后才出现
+    let tabs = state.meta.tabs || [];
+    if (guest) {
+      // 山大帮属个人协作区，访客不显示；「我的」保留为登录入口
+      tabs = tabs.filter((t) => t.key === 'home' || t.key === 'notice' || t.key === 'mine')
+        .map((t) => (t.key === 'mine' ? { key: t.key, name: '登录', icon: t.icon, path: '#/login' } : t));
+    }
     const quicks = visibleQuicks();
 
     const tabbar = $('#tabbar');
@@ -325,10 +348,17 @@
     const u = state.user || {};
     // 左下角：姓名 + 职务（没有职务时显示部门/班级 + 角色），随登录账号切换而更新
     const sub = u.position || p.position || u.org || p.org || p.className || '';
-    $('#sidebar-user').innerHTML =
-      '<img src="' + esc(p.avatar || 'assets/icons/mine.png') + '" alt="">' +
-      '<span><span class="n">' + esc(u.name || p.name || userLabel(state.user)) + '</span>' +
-      '<span class="m">' + esc(sub) + '</span></span>';
+    const userCard = $('#sidebar-user');
+    if (userCard) {
+      userCard.classList.toggle('is-guest', !state.user);
+      userCard.setAttribute('href', state.user ? '#/mine' : '#/login');
+    }
+    userCard.innerHTML = !state.user
+      ? '<img src="assets/icons/mine.png" alt="">' +
+        '<span><span class="n">未登录</span><span class="m">点击登录</span></span>'
+      : '<img src="' + esc(p.avatar || 'assets/icons/mine.png') + '" alt="">' +
+        '<span><span class="n">' + esc(u.name || p.name || userLabel(state.user)) + '</span>' +
+        '<span class="m">' + esc(sub) + '</span></span>';
 
     $('#topbar-campus').textContent = state.meta.campus || '韶关校区';
     $('#sidebar-campus').textContent = state.meta.campus || '韶关校区';
@@ -355,6 +385,9 @@
     if (name === 'notice' && parts[1]) {
       params.id = parts[1];
       name = 'noticeDetail';
+    } else if (name === 'colleges' && parts[1]) {
+      params.name = decodeURIComponent(parts[1]);
+      name = 'collegeDetail';
     } else if (name === 'book' && parts[1]) {
       params.id = parts[1];
       name = 'bookDetail';
@@ -373,6 +406,11 @@
       params.id = parts[1];
     } else if (name === 'evaluate' && parts[1]) {
       params.id = parts[1];
+    } else if (name === 'onlineCourseWatch' && parts[1]) {
+      params.id = parts[1];
+      if (parts[2] !== undefined) params.ch = Number(parts[2]);
+    } else if (name === 'onlineLive' && parts[1]) {
+      params.id = parts[1];
     }
     if (!ROUTES[name]) name = 'home';
     return { name: name, params: params };
@@ -388,6 +426,13 @@
 
     if (!page) {
       $('#view').innerHTML = '<p class="empty">页面加载中…（未注册页面 ' + esc(def.page) + '）</p>';
+      return;
+    }
+
+    // 未登录：公开门户页（首页/通知/二级学院）可浏览，其他功能页先去登录，登录后自动回到该功能
+    if (!state.user && route.name !== 'login' && !GUEST_ROUTES[route.name]) {
+      state.loginNext = '#/' + route.name;
+      location.replace('#/login');
       return;
     }
 
@@ -412,11 +457,6 @@
       return;
     }
 
-    // 未登录时统一进入登录页
-    if (!state.user && route.name !== 'login') {
-      location.replace('#/login');
-      return;
-    }
     if (state.user && route.name === 'login') {
       location.replace('#/home');
       return;
@@ -486,17 +526,29 @@
         location.hash = path;
       }
     },
-    login(user) {
-      state.user = user;
-      sessionStorage.setItem('sh_user', JSON.stringify(user));
+    login(result) {
+      // result 既支持 { user, token, csrfToken }，也兼容直接传 user
+      const user = result && result.user ? result.user : result;
+      const merged = Object.assign({}, user);
+      if (result && result.token) merged.token = result.token;
+      if (result && result.csrfToken) merged.csrfToken = result.csrfToken;
+      state.user = merged;
+      sessionStorage.setItem('sh_user', JSON.stringify(merged));
       buildChrome();
-      location.hash = '#/home';
+      // 游客点功能被拦到登录页的，登录后直接回到刚才那个功能
+      const next = state.loginNext;
+      state.loginNext = '';
+      location.hash = next || '#/home';
     },
     logout() {
+      Api.post('/auth/logout', {}).catch(() => {});
       state.user = null;
+      state.profile = {};
       sessionStorage.removeItem('sh_user');
+      Api.invalidate();
+      state.loginNext = '';
       buildChrome();
-      location.hash = '#/login';
+      location.hash = '#/home';
     },
     // 资料改动后同步姓名等字段到会话用户、侧栏与所有显示姓名的位置
     setProfile(profile) {
@@ -556,47 +608,47 @@
       detectPlatform();
 
       try {
-        const cachedUser = sessionStorage.getItem('sh_user');
-        if (cachedUser) {
-          try { state.user = JSON.parse(cachedUser); } catch (e) { state.user = null; }
+        // 身份一律以服务端会话为准：刷新后即使本地缓存被清掉，也不会出现「页面显示未登录、接口却带登录态」的错位
+        try {
+          const session = await Api.get('/auth/session', false);
+          // 关键：把本标签页自己的 token / csrf 一起存进 sh_user，
+          // 之后所有请求都用 Bearer 令牌，绝不回落到浏览器共享的 Cookie，
+          // 避免同一浏览器里教师登录后，学生端一刷新就“变成教师”。
+          state.user = session && session.user ? Object.assign({}, session.user, {
+            token: session.token || (session.user && session.user.token) || '',
+            csrfToken: session.csrfToken || (session.user && session.user.csrfToken) || ''
+          }) : null;
+          if (state.user) sessionStorage.setItem('sh_user', JSON.stringify(state.user));
+          else sessionStorage.removeItem('sh_user');
+        } catch (e) {
+          state.user = null;
+          sessionStorage.removeItem('sh_user');
         }
 
-        const [meta, profile, home] = await Promise.all([
-          Api.get('/meta'),
-          Api.get('/profile'),
-          Api.get('/home')
-        ]);
+        const [meta, home] = await Promise.all([Api.get('/meta'), Api.get('/home')]);
         state.meta = meta || {};
-        state.profile = profile || {};
         state.home = home || {};
+        state.profile = state.user ? (await Api.get('/profile')) : {};
 
-        // 方便预览：带上 ?autologin=1 可跳过登录页直接进入应用
+        // 自动登录只允许本机预览使用，外网访问必须走正式登录，避免开放后门。
         const preview = new URLSearchParams(location.search);
-        // ?autologin=1&account=xxx&switch=1 强制按指定账号重新登录，避免沿用上一个账号的会话
+        const localHost = ['localhost', '127.0.0.1', '::1'].includes(location.hostname);
         if (preview.has('switch') && preview.get('account')) {
           sessionStorage.removeItem('sh_user');
           state.user = null;
+          state.profile = {};
         }
-        if (!state.user && preview.has('autologin')) {
-          let imported = null;
-          if (preview.get('account')) {
-            // 预览指定角色：?autologin=1&account=admin001
-            try {
-              const r = await Api.post('/auth/login', { account: preview.get('account'), password: '123456' });
-              imported = r.user;
-            } catch (e) { imported = null; }
+        if (!state.user && localHost && preview.has('autologin')) {
+          const account = preview.get('account') || '2040101009';
+          try {
+            const result = await Api.post('/auth/login', { account, password: '123456' });
+            state.user = Object.assign({}, result.user, { token: result.token, csrfToken: result.csrfToken });
+            state.profile = await Api.get('/profile');
+            sessionStorage.setItem('sh_user', JSON.stringify(state.user));
+          } catch (e) {
+            state.user = null;
           }
-          state.user = imported || {
-            name: state.profile.name || '山河同学',
-            account: state.profile.account || '2040101009',
-            role: state.profile.role || '学生',
-            org: state.profile.org || state.profile.className || '',
-            perms: state.profile.perms || ['errands'],
-            campus: state.profile.campus || '韶关校区'
-          };
-          sessionStorage.setItem('sh_user', JSON.stringify(state.user));
         }
-        // 已登录但缺少角色权限信息时，用服务端档案补齐
         if (state.user && !state.user.perms) {
           state.user.perms = state.profile.perms || ['errands'];
           state.user.role = state.user.role || state.profile.role || '学生';
@@ -611,9 +663,8 @@
           backBtn.addEventListener('click', () => App.back());
         }
 
-        if (!state.user) {
-          if (location.hash !== '#/login') location.replace('#/login');
-        }
+        // 未登录不再强制跳登录页：先以游客身份浏览首页与通知，点功能时再引导登录
+        if (!state.user && !location.hash) location.replace('#/home');
 
         window.addEventListener('hashchange', render);
         window.addEventListener('resize', debounce(() => {
@@ -631,7 +682,7 @@
         if (boot) {
           boot.dataset.err = (err && (err.stack || err.message)) || String(err);
         }
-        boot.innerHTML = '<div class="boot-logo"><img src="assets/icons/fee.png" alt=""></div>' +
+        boot.innerHTML = '<div class="boot-logo"><img src="assets/logo.png" alt=""></div>' +
           '<p class="boot-text">无法连接本地服务</p>' +
           '<p class="boot-text" style="max-width:320px;text-align:center;line-height:1.7">' +
           esc(err.message) + '<br>请先运行 run.bat 启动 Java 服务，再访问 http://localhost:8080</p>';

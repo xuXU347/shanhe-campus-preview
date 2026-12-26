@@ -3,14 +3,18 @@ window.Api = (function () {
   const cache = new Map();
   let offlineNotified = false;
 
-  // 当前登录账号：所有请求都带上它，后端据此区分各自的校园卡、审批单等数据
-  function currentAccount() {
+  // 当前登录账号：身份以服务端会话为准，account 参数仅用于兼容旧后台筛选。
+  function sessionUser() {
     try {
-      const u = JSON.parse(sessionStorage.getItem('sh_user') || '{}');
-      return (u && u.account) || '';
+      return JSON.parse(sessionStorage.getItem('sh_user') || '{}');
     } catch (e) {
-      return '';
+      return {};
     }
+  }
+
+  function currentAccount() {
+    const u = sessionUser();
+    return (u && u.account) || '';
   }
 
   function withAccount(path) {
@@ -19,16 +23,31 @@ window.Api = (function () {
     return path + (path.indexOf('?') >= 0 ? '&' : '?') + 'account=' + encodeURIComponent(acc);
   }
 
+  function authHeaders(extra) {
+    const u = sessionUser();
+    const headers = Object.assign({ 'Content-Type': 'application/json' }, extra || {});
+    if (u && u.token) headers.Authorization = 'Bearer ' + u.token;
+    if (u && u.csrfToken) headers['X-CSRF-Token'] = u.csrfToken;
+    return headers;
+  }
+
   async function request(path, options) {
+    const opts = Object.assign({}, options || {});
+    opts.headers = authHeaders(opts.headers);
+    opts.credentials = 'same-origin';
     let res;
     try {
-      res = await fetch('/api' + withAccount(path), Object.assign({ headers: { 'Content-Type': 'application/json' } }, options));
+      res = await fetch('/api' + withAccount(path), opts);
     } catch (e) {
       if (!offlineNotified) {
         offlineNotified = true;
-        if (window.toast) window.toast('未连接到本地服务，请用 run.bat 启动后再打开');
+        if (window.toast) window.toast('未连接到本地服务，请启动服务端后再打开');
       }
-      throw new Error('网络异常，请确认 Java 服务已启动');
+      throw new Error('网络异常，请确认服务端已启动');
+    }
+    if (res.status === 401) {
+      sessionStorage.removeItem('sh_user');
+      if (!path.startsWith('/auth/') && window.location.hash !== '#/login') window.location.hash = '#/login';
     }
     const text = await res.text();
     let payload;
